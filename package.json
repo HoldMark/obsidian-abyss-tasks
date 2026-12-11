@@ -9,6 +9,7 @@
     "dev": "node esbuild.config.mjs",
     "build": "pnpm typecheck && node esbuild.config.mjs production",
     "build:analyze": "pnpm typecheck && node esbuild.config.mjs production analyze",
+    "deploy:vault": "bash scripts/deploy-to-vault.sh",
     "preversion": "pnpm run ci --prepare-release",
     "version": "node version-bump.mjs && pnpm run release:check --release-ready && git add manifest.json versions.json",
     "postversion": "git push --follow-tags",

@@ -57,3 +57,6 @@ dev-vault-tasks/
 /CLAUDE.md
 /GEMINI.md
 /opencode.json
+
+# Local vault path for scripts/deploy-to-vault.sh
+.env.local
