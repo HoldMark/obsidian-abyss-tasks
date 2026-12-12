@@ -97,6 +97,7 @@ class TreeBuilder {
       parent,
       text: draft.markdownBody,
       today: draft.today,
+      ...(draft.stampTime !== undefined && { stampTime: draft.stampTime }),
       addCreatedDate: draft.addCreatedDate ?? false,
     });
     if (!this.accept(added) || added.type !== 'ready') return false;

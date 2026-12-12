@@ -48,8 +48,8 @@ import type { TaskStrictStatusFailure, TaskStrictStatusGuard } from './TaskStatu
 import type { TaskWriteCheck } from './TaskWriteCheck';
 
 type AddSubtaskLifecycle =
-  | { readonly today: LocalDate; readonly addCreatedDate: true }
-  | { readonly today: LocalDate; readonly addCreatedDate: false };
+  | { readonly today: LocalDate; readonly stampTime?: StampTime; readonly addCreatedDate: true }
+  | { readonly today: LocalDate; readonly stampTime?: StampTime; readonly addCreatedDate: false };
 
 export type TaskEditCommand =
   | Exclude<
@@ -213,6 +213,7 @@ export interface CreateDependencySubtaskRequest extends RevisionPrecondition {
   readonly currentId?: string;
   readonly childId?: string;
   readonly today: LocalDate;
+  readonly stampTime?: StampTime;
   readonly addCreatedDate: boolean;
 }
 

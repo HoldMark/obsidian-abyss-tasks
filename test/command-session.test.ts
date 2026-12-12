@@ -381,7 +381,7 @@ it('previews clear creation and empty Enter saves the entire agreed tree after j
   expect(h.session.snapshot().proposal.changes).toHaveLength(1);
   await h.session.submit('');
   expect(await h.read('a.md')).toContain(
-    '- [ ] Parent ➕ 2026-08-01\n\t- [ ] Child A ➕ 2026-08-01\n\t- [ ] Child B ➕ 2026-08-01',
+    '- [ ] Parent ➕ 2026-08-01 12:00:00\n\t- [ ] Child A ➕ 2026-08-01 12:00:00\n\t- [ ] Child B ➕ 2026-08-01 12:00:00',
   );
   expect(h.session.snapshot().status.kind).toBe('saved');
   expect(h.saved.some((s) => s.journal.some((j) => j.state === 'admitted'))).toBe(true);
@@ -1203,7 +1203,9 @@ it('cancellation settles a dispatched facade call but never issues the next batc
   release.resolve();
   expect(await saving).toBe(false);
   expect(calls).toBe(1);
-  expect(await h.read('a.md')).toBe('- [ ] Existing\n- [ ] Admitted first ➕ 2026-08-01\n');
+  expect(await h.read('a.md')).toBe(
+    '- [ ] Existing\n- [ ] Admitted first ➕ 2026-08-01 12:00:00\n',
+  );
   expect(session.snapshot().journal).toMatchObject([{ state: 'settled', effects: 'committed' }]);
   expect(session.snapshot().actual[0]?.title).toBe('Admitted first');
 });

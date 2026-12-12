@@ -147,7 +147,7 @@ describe('sealed preparation refresh', () => {
     expect(refreshed.before).toEqual(source);
     expect(refreshed.after).toBeNull();
     expect((await refreshed.commit()).type).toBe('ok');
-    expect(await h.read()).toBe('- [ ] Same\n\t- [ ] Merged ➕ 2026-11-07\n');
+    expect(await h.read()).toBe('- [ ] Same\n\t- [ ] Merged ➕ 2026-11-07 12:00:00\n');
   });
 
   it('transplants exact sealed comments and child correspondence while preserving sibling changes', async () => {

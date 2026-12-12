@@ -132,6 +132,63 @@ function service(
   );
 }
 
+describe('lifecycle stamp time from an atomic clock', () => {
+  const committed: TaskRepositoryResult = {
+    type: 'committed',
+    outcome: { type: 'task', task: snapshot() },
+    changed: true,
+  };
+  function precise(repository: Partial<Pick<TaskRepository, 'edit' | 'create'>>) {
+    return new TaskApplicationService(
+      queries(),
+      {
+        edit: vi.fn(),
+        hierarchy: vi.fn(),
+        editBatch: vi.fn(),
+        createDependencySubtask: vi.fn(),
+        completeRecurrence: vi.fn(),
+        create: vi.fn(),
+        move: vi.fn(),
+        ...repository,
+      },
+      statuses,
+      { read: () => clockFrom(Date.parse('2026-07-14T05:04:03Z'), 420).read() },
+    );
+  }
+
+  it('passes the stamp time into a root creation draft', async () => {
+    const create = vi.fn<TaskRepository['create']>().mockResolvedValue(committed);
+    await precise({ create }).execute({
+      type: 'create',
+      markdownBody: 'new root',
+      destination: {
+        type: 'explicit',
+        destination: { filePath: 'tasks.md', insertion: { type: 'append' } },
+      },
+    });
+    expect(create).toHaveBeenCalledWith(
+      { filePath: 'tasks.md', insertion: { type: 'append' } },
+      expect.objectContaining({ today: localDate('2026-07-14'), stampTime: '12:04:03' }),
+    );
+  });
+
+  it('passes the stamp time into an added subtask', async () => {
+    const edit = vi.fn<TaskRepository['edit']>().mockResolvedValue(committed);
+    await precise({ edit }).execute({
+      type: 'add-subtask',
+      parent: { type: 'task', ref },
+      text: 'child',
+    });
+    expect(edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'add-subtask',
+        today: localDate('2026-07-14'),
+        stampTime: '12:04:03',
+      }),
+    );
+  });
+});
+
 describe('TaskApplicationService planning commands', () => {
   it('declines checked mutations when the adapter lacks status evidence or a clock instant', async () => {
     const root = snapshot();

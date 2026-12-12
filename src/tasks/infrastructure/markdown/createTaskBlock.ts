@@ -1,5 +1,5 @@
 import type { TaskDraft } from '../../application/TaskRepository';
-import type { LocalDate, TaskRef } from '../../domain/types';
+import type { LocalDate, StampTime, TaskRef } from '../../domain/types';
 import type { TaskIssue } from '../../domain/validation';
 import { invalidTaskResult, invalidTaskSyntax } from '../../domain/validation';
 import { applyTaskCommand } from './applyTaskCommand';
@@ -141,11 +141,12 @@ function stampSourceLines(
   codec: TaskMarkdownCodec,
   sourceLines: readonly string[],
   today: LocalDate,
+  time?: StampTime,
 ): string {
   return sourceLines
     .map((sourceLine) => {
       const parsed = codec.parseLine(sourceLine, { filePath: '', line: 0 });
-      return parsed != null ? stampCreatedDate(parsed, today) : sourceLine;
+      return parsed != null ? stampCreatedDate(parsed, today, time) : sourceLine;
     })
     .join('\n');
 }
@@ -170,6 +171,8 @@ export function createTaskBlock(
   const updated = sourceLines.join('\n');
   return {
     type: 'created',
-    content: draft.addCreatedDate ? stampSourceLines(codec, sourceLines, draft.today) : updated,
+    content: draft.addCreatedDate
+      ? stampSourceLines(codec, sourceLines, draft.today, draft.stampTime)
+      : updated,
   };
 }

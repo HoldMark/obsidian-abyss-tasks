@@ -1,7 +1,7 @@
 import type { DependencyDirection } from '../../domain/taskDependencies';
 import { isTaskDependencyId } from '../../domain/taskLineSourceModel';
-import type { LocalDate } from '../../domain/types';
-import type { TaskIssue } from '../../domain/validation';
+import type { LocalDate, StampTime } from '../../domain/types';
+import { formatStamp, type TaskIssue } from '../../domain/validation';
 import type { LineEditResult, ParsedTaskLine, TaskMarkdownCodec } from './TaskMarkdownCodec';
 
 function isCalendarDate(value: string): boolean {
@@ -44,8 +44,13 @@ export function creationLineIssues(
     : creationMetadataIssues(codec, parsed);
 }
 
-export function stampCreatedDate(parsed: ParsedTaskLine, today: LocalDate): string {
+export function stampCreatedDate(
+  parsed: ParsedTaskLine,
+  today: LocalDate,
+  time?: StampTime,
+): string {
   if (parsed.planning.created !== undefined) return parsed.original;
+  const token = formatStamp('➕', today, time);
   const firstLater = parsed.spans.find(
     (span) =>
       span.kind === 'start' ||
@@ -57,10 +62,10 @@ export function stampCreatedDate(parsed: ParsedTaskLine, today: LocalDate): stri
       span.kind === 'depends-on' ||
       span.kind === 'block-id',
   );
-  if (firstLater == null) return `${parsed.original} ➕ ${today}`;
+  if (firstLater == null) return `${parsed.original} ${token}`;
   const before = parsed.original.slice(0, firstLater.from).trimEnd();
   const after = parsed.original.slice(firstLater.from).trimStart();
-  return `${before} ➕ ${today} ${after}`;
+  return `${before} ${token} ${after}`;
 }
 
 /** Only newly authored lines enter this shared creation normalization boundary. */
@@ -76,6 +81,7 @@ function createTaskLine(
   codec: TaskMarkdownCodec,
   text: string,
   createdDate?: LocalDate,
+  createdTime?: StampTime,
 ): string | undefined {
   if (text.trim().length === 0 || /[\r\n]/u.test(text)) return undefined;
   const source = `- [ ] ${text}`;
@@ -83,7 +89,7 @@ function createTaskLine(
   if (parsed == null || creationLineIssues(codec, parsed).length > 0) return undefined;
   const normalized = normalizeCreatedTaskLine(
     codec,
-    createdDate === undefined ? source : stampCreatedDate(parsed, createdDate),
+    createdDate === undefined ? source : stampCreatedDate(parsed, createdDate, createdTime),
   );
   return normalized.type === 'invalid' ? undefined : normalized.content;
 }
@@ -94,6 +100,7 @@ interface LinkedTaskInput {
   readonly currentId?: string;
   readonly childId?: string;
   readonly createdDate?: LocalDate;
+  readonly createdTime?: StampTime;
 }
 
 function blockerId(parsed: ParsedTaskLine, input: LinkedTaskInput): string | undefined {
@@ -117,7 +124,7 @@ export function createLinkedTaskLines(
   input: LinkedTaskInput,
 ): { readonly current: string; readonly child: string } | undefined {
   if (/[🆔⛔]/u.test(input.text)) return undefined;
-  const child = createTaskLine(codec, input.text, input.createdDate);
+  const child = createTaskLine(codec, input.text, input.createdDate, input.createdTime);
   const parsed = codec.parseLine(current, { filePath: '', line: 0 });
   if (child === undefined || parsed === null) return undefined;
   const id = blockerId(parsed, input);

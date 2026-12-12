@@ -1687,7 +1687,7 @@ it.each(['requested', 'other-owner', 'wrong-date', 'extra-task'] as const)(
     await h.session.submit(message);
     expect(await h.read('stable.md')).toBe(original);
     expect(await h.read('a.md')).toBe(
-      mode === 'requested' ? '- [ ] South ➕ 2026-08-01 📅 2026-11-23' : '',
+      mode === 'requested' ? '- [ ] South ➕ 2026-08-01 12:00:00 📅 2026-11-23' : '',
     );
     expect(h.session.snapshot().journal).toHaveLength(mode === 'requested' ? 1 : 0);
     expect(finalReviews).toBe(1);
@@ -1721,7 +1721,7 @@ it.each(['unavailable', 'prior-work-only'] as const)(
     expect(h.session.snapshot().status.kind).toBe('ready');
     expect(h.session.snapshot().proposal.changes).toHaveLength(1);
     await h.session.submit('');
-    expect(await h.read('a.md')).toBe('- [ ] South ➕ 2026-08-01');
+    expect(await h.read('a.md')).toBe('- [ ] South ➕ 2026-08-01 12:00:00');
     expect(h.session.snapshot().journal).toHaveLength(1);
     expect(assessments).toBe(2);
   },
@@ -9637,7 +9637,7 @@ it('recovers an empty immediate reviewed-save by preparing, previewing, and expl
     effects: 'committed',
   });
   expect(await h.read('a.md')).toBe(
-    `${source}- [ ] Follow up ➕ 2026-08-01\n\t- > Call the clinic.\n`,
+    `${source}- [ ] Follow up ➕ 2026-08-01 12:00:00\n\t- > Call the clinic.\n`,
   );
   const rows = await h.api.tasks.list({ path: 'a.md' });
   if (!rows.ok) throw Error(rows.error.code);
@@ -10443,7 +10443,7 @@ it.each([false, true])(
         .journal.filter((e) => e.state === 'settled' && e.effects === 'committed'),
     ).toHaveLength(1);
     expect(await h.read('a.md')).toBe(
-      '- [ ] Existing [unknown:: keep]\n- [ ] Зал ⏰ 10:00 🔁 every week on Wednesday ➕ 2026-08-01 ⏳ 2026-11-11\n',
+      '- [ ] Existing [unknown:: keep]\n- [ ] Зал ⏰ 10:00 🔁 every week on Wednesday ➕ 2026-08-01 12:00:00 ⏳ 2026-11-11\n',
     );
   },
 );
@@ -11078,7 +11078,7 @@ it('admits explicit immediate control before same-response creation and saves fr
   await h.session.submit('Create Root and save it now');
   expect(h.session.snapshot().status.kind).toBe('saved');
   expect(h.session.snapshot().journal.some((entry) => entry.state === 'settled')).toBe(true);
-  expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01');
+  expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01 12:00:00');
   expect(
     h.session.snapshot().exchanges.some((entry) => entry.text === 'Saved without evidence'),
   ).toBe(false);
@@ -12332,7 +12332,9 @@ it.each([false, true])(
       state: 'settled',
       effects: 'committed',
     });
-    expect(await h.read('a.md')).toBe(`- [ ] ${refine ? 'Refined' : 'Draft'} ➕ 2026-08-01`);
+    expect(await h.read('a.md')).toBe(
+      `- [ ] ${refine ? 'Refined' : 'Draft'} ➕ 2026-08-01 12:00:00`,
+    );
   },
 );
 
@@ -12375,7 +12377,7 @@ it('records accepted draft cancellation before immediately saving the remaining 
   expect(h.session.snapshot().proposal.changes).toEqual([]);
   expect(h.session.snapshot().journal).toHaveLength(1);
   expect(h.session.snapshot().journal[0]).toMatchObject({ state: 'settled', effects: 'committed' });
-  expect(await h.read('a.md')).toBe('- [ ] Retain ➕ 2026-08-01');
+  expect(await h.read('a.md')).toBe('- [ ] Retain ➕ 2026-08-01 12:00:00');
 });
 
 it.each(['ambiguous', 'invalid', 'stale'] as const)(
@@ -13635,7 +13637,7 @@ it.each([false, true])(
       expect(result.journal).toHaveLength(1);
       expect(result.journal[0]).toMatchObject({ state: 'settled', effects: 'committed' });
       expect(result.journal[0]?.receipt).toBeDefined();
-      expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01');
+      expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01 12:00:00');
     } else {
       expect(result.proposal).toEqual(preview);
       expect(result.journal).toEqual([]);
@@ -13774,7 +13776,7 @@ it.each(['unknown', 'partial'] as const)(
       journal: [{ state: 'settled', effects }],
     });
     expect(h.session.snapshot().journal).toHaveLength(1);
-    expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01');
+    expect(await h.read('a.md')).toBe('- [ ] Root ➕ 2026-08-01 12:00:00');
   },
 );
 it.each(['projection', 'accounting'] as const)(

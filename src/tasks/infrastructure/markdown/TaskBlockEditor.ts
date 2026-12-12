@@ -23,7 +23,7 @@ import {
   type OffsetAt,
   type ParsedTimeEntry,
 } from '../../domain/timeEntry';
-import type { CommentRef, LocalDate, TaskInsertionPolicy } from '../../domain/types';
+import type { CommentRef, LocalDate, StampTime, TaskInsertionPolicy } from '../../domain/types';
 import { createLinkedTaskLines } from './createTaskLine';
 import {
   consumeMarkdownFenceLine,
@@ -106,6 +106,7 @@ export interface CreateDependencySubtaskEdit {
   readonly currentId?: string;
   readonly childId?: string;
   readonly createdDate?: LocalDate;
+  readonly createdTime?: StampTime;
 }
 
 export type CreateDependencySubtaskEditResult =

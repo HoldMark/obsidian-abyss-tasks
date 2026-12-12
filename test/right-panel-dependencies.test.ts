@@ -2364,7 +2364,7 @@ describe('RightPanel dependency inspector', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await flushMicrotasks();
       expect(await h.read()).toBe(
-        '- [ ] Current 🆔 generate\n\t- [ ] Brand new ➕ 2026-09-05 ⛔ generate\n',
+        '- [ ] Current 🆔 generate\n\t- [ ] Brand new ➕ 2026-09-05 12:00:00 ⛔ generate\n',
       );
       expect(h.el.querySelector('.abyss-dep-search input')).toBe(input);
       expect(input.value).toBe('');

@@ -37,6 +37,7 @@ import type { TaskOccurrenceWitness } from '../../src/tasks/domain/taskOccurrenc
 import type {
   CommentRef,
   LocalDate,
+  StampTime,
   SubtaskRef,
   SubtaskSnapshot,
   TaskDestination,
@@ -1701,13 +1702,18 @@ export class InMemoryTaskRepository implements TaskRepository {
     if (command.text.trim().length === 0 || /[\r\n]/u.test(command.text)) {
       return { type: 'invalid', issues: [{ code: 'invalid-target', field: 'subtask' }] };
     }
-    const today = (command as unknown as { readonly today?: LocalDate }).today;
+    const lifecycle = command as unknown as {
+      readonly today?: LocalDate;
+      readonly stampTime?: StampTime;
+    };
+    const today = lifecycle.today;
     if (today === undefined) {
       return { type: 'invalid', issues: [{ code: 'invalid-target', field: 'subtask' }] };
     }
     const created = createTaskBlock(this.options.codec, {
       markdownBody: command.text,
       today,
+      ...(lifecycle.stampTime !== undefined && { stampTime: lifecycle.stampTime }),
       addCreatedDate: command.addCreatedDate,
     });
     return created.type === 'invalid'

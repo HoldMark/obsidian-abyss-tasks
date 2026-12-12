@@ -1532,7 +1532,7 @@ it('submits the displayed canonical repeat through the real Q create session', a
     expect(h.button('Remove repeat').textContent).toBe('every 3 days when done');
     await h.controller.submit('enter');
     expect(await h.readCreated()).toBe(
-      '- [ ] Позвонить #work 🔁 every 3 days when done ➕ 2026-10-13 📅 2026-10-13',
+      '- [ ] Позвонить #work 🔁 every 3 days when done ➕ 2026-10-13 12:00:00 📅 2026-10-13',
     );
     expect(h.controller.snapshot().draft).toBe('');
   } finally {

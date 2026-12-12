@@ -8,7 +8,11 @@ import { isOwnedLineTarget } from '../domain/taskCommandTargets';
 import { enumerateTaskNodes, type TaskNodeSnapshot } from '../domain/taskDependencies';
 import { sameTaskNodeRef, type TaskSnapshot } from '../domain/types';
 import { invalidTaskSyntax, invalidTaskTarget } from '../domain/validation';
-import type { TaskBlockEditor, TaskRootBlock } from './markdown/TaskBlockEditor';
+import type {
+  CreateDependencySubtaskEdit,
+  TaskBlockEditor,
+  TaskRootBlock,
+} from './markdown/TaskBlockEditor';
 import type { TaskMarkdownCodec } from './markdown/TaskMarkdownCodec';
 import type { PreparedTaskEditBatch } from './TaskEditBatch';
 
@@ -28,6 +32,7 @@ export function dependencySubtaskResolutionRequest(
       parent: request.baseTarget,
       text: request.text,
       today: request.today,
+      ...(request.stampTime !== undefined && { stampTime: request.stampTime }),
       addCreatedDate: request.addCreatedDate,
     },
   };
@@ -81,6 +86,15 @@ export interface PreparedDependencySubtask extends PreparedTaskEditBatch {
   readonly childLine: number;
 }
 
+function createdStamp(
+  request: CreateDependencySubtaskRequest,
+): Pick<CreateDependencySubtaskEdit, 'createdDate' | 'createdTime'> {
+  if (!request.addCreatedDate) return {};
+  return request.stampTime === undefined
+    ? { createdDate: request.today }
+    : { createdDate: request.today, createdTime: request.stampTime };
+}
+
 export function prepareDependencySubtask(
   request: CreateDependencySubtaskRequest,
   content: string,
@@ -108,7 +122,7 @@ export function prepareDependencySubtask(
     text: request.text,
     ...(request.currentId !== undefined && { currentId: request.currentId }),
     ...(request.childId !== undefined && { childId: request.childId }),
-    ...(request.addCreatedDate && { createdDate: request.today }),
+    ...createdStamp(request),
   });
   if (edited.type === 'conflict') return { type: 'conflict', current: request.baseRoot };
   if (edited.type === 'invalid') return invalidTaskTarget(edited.field);

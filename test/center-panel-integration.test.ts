@@ -81,6 +81,13 @@ import { taskViewportOwner } from './support/taskViewportOwner';
 
 const TODAY = moment().format('YYYY-MM-DD');
 
+/** `expected` with today's created stamp carrying the wall-clock time the write captured. */
+function createdToday(expected: string, exact = false): RegExp {
+  const escaped = expected.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const source = escaped.replace(`➕ ${TODAY}`, String.raw`➕ ${TODAY} \d{2}:\d{2}:\d{2}`);
+  return new RegExp(exact ? `^${source}$` : source, 'u');
+}
+
 type CalendarViewLabel = 'Day' | 'Week' | 'Month';
 type ExecutedTaskCommand = Parameters<TaskApplicationApi['execute']>[0];
 
@@ -2064,7 +2071,7 @@ describe('CenterPanel shared list capture', () => {
     panel.mount(container);
     await submitListCapture(container, 'buy milk');
     const content = await readMd(app, 'inbox.md');
-    expect(content).toContain(`- [ ] buy milk ➕ ${TODAY} 📅 ${TODAY}`);
+    expect(content).toMatch(createdToday(`- [ ] buy milk ➕ ${TODAY} 📅 ${TODAY}`));
   });
 
   it("sel='upcoming' freezes tomorrow through the capture application route", async () => {
@@ -2081,7 +2088,7 @@ describe('CenterPanel shared list capture', () => {
     await submitListCapture(container, 'future task');
     const content = await readMd(app, 'inbox.md');
     const tomorrow = moment(TODAY).add(1, 'day').format('YYYY-MM-DD');
-    expect(content).toContain(`- [ ] future task ➕ ${TODAY} 📅 ${tomorrow}`);
+    expect(content).toMatch(createdToday(`- [ ] future task ➕ ${TODAY} 📅 ${tomorrow}`));
   });
 
   it("sel='inbox' tag mode appends task line with inboxTag to the configured task file", async () => {
@@ -2799,7 +2806,7 @@ describe('CenterPanel project selection', () => {
     const content = await readMd(app, 'Projects/A.md');
     const lines = content.split('\n');
     const sectionIdx = lines.findIndex((l) => l.trim() === '## Tasks');
-    expect(lines[sectionIdx + 1]).toBe(`- [ ] under section ➕ ${TODAY}`);
+    expect(lines[sectionIdx + 1]).toMatch(createdToday(`- [ ] under section ➕ ${TODAY}`, true));
   });
 });
 
@@ -4833,7 +4840,7 @@ describe('CenterPanel calendar mode — click-to-create', () => {
     await flushMicrotasks();
 
     const content = await readMd(app, 'inbox.md');
-    expect(content).toContain(`- [ ] water the plants ➕ ${TODAY} 📅 ${date}`);
+    expect(content).toMatch(createdToday(`- [ ] water the plants ➕ ${TODAY} 📅 ${date}`));
     expect(el.querySelector('.abyss-mg-head-row')).toBe(header);
     expect(el.querySelector(`[data-mg-date="${date}"]`)).toBe(cell);
     expect(cell.closest('.abyss-mg-row')).toBe(row);
@@ -4889,7 +4896,7 @@ describe('CenterPanel calendar mode — click-to-create', () => {
     await flushMicrotasks();
 
     const content = await readMd(app, 'inbox.md');
-    expect(content).toContain(`- [ ] stand-up ⏰ 10:00 ➕ ${TODAY} 📅 ${date}`);
+    expect(content).toMatch(createdToday(`- [ ] stand-up ⏰ 10:00 ➕ ${TODAY} 📅 ${date}`));
   });
 
   it.each(['Enter', 'Escape'])(
@@ -4977,7 +4984,7 @@ describe('CenterPanel calendar mode — click-to-create', () => {
     await flushMicrotasks();
 
     const content = await readMd(app, 'inbox.md');
-    expect(content).toContain(`- [ ] renew passport ➕ ${TODAY} 📅 ${date}`);
+    expect(content).toMatch(createdToday(`- [ ] renew passport ➕ ${TODAY} 📅 ${date}`));
   });
 
   it('clicking empty space in the all-day row in Week view opens an inline quick-add; Enter writes a plain task on that day', async () => {
@@ -5000,7 +5007,7 @@ describe('CenterPanel calendar mode — click-to-create', () => {
     await flushMicrotasks();
 
     const content = await readMd(app, 'inbox.md');
-    expect(content).toContain(`- [ ] water plants ➕ ${TODAY} 📅 ${date}`);
+    expect(content).toMatch(createdToday(`- [ ] water plants ➕ ${TODAY} 📅 ${date}`));
   });
 
   it('clicking on an existing item in the all-day row does not open the quick-add (guarded, same as the hour grid)', async () => {
@@ -8825,7 +8832,7 @@ describe('date header capture through the retained task bar', () => {
       outside.focus();
       await flushMicrotasks();
       expect(await app.vault.read(file)).toBe(
-        '- [ ] Preserved edited date ➕ 2026-10-08 📅 2026-10-12',
+        '- [ ] Preserved edited date ➕ 2026-10-08 12:00:00 📅 2026-10-12',
       );
       expect(container.querySelector('.abyss-capture-input')).toBeNull();
       expect(activeDocument.activeElement).toBe(outside);
@@ -8897,7 +8904,7 @@ describe('date header capture through the retained task bar', () => {
         pressCaptureKey(input, 'Enter');
         await flushMicrotasks();
         expect(await app.vault.read(file)).toContain(
-          `- [ ] First ➕ 2026-10-08 📅 ${expectedDate}`,
+          `- [ ] First ➕ 2026-10-08 12:00:00 📅 ${expectedDate}`,
         );
         expect(input.value).toBe(` 📅 ${expectedDate}`);
         expect(input.selectionStart).toBe(0);
@@ -8905,11 +8912,13 @@ describe('date header capture through the retained task bar', () => {
         setCaptureDraft(input, 'Edited 📅 2026-10-15');
         pressCaptureKey(input, 'Enter');
         await flushMicrotasks();
-        expect(await app.vault.read(file)).toContain('- [ ] Edited ➕ 2026-10-08 📅 2026-10-15');
+        expect(await app.vault.read(file)).toContain(
+          '- [ ] Edited ➕ 2026-10-08 12:00:00 📅 2026-10-15',
+        );
         setCaptureDraft(input, 'Undated');
         pressCaptureKey(input, 'Enter');
         await flushMicrotasks();
-        expect(await app.vault.read(file)).toContain('- [ ] Undated ➕ 2026-10-08');
+        expect(await app.vault.read(file)).toContain('- [ ] Undated ➕ 2026-10-08 12:00:00');
         const before = await app.vault.read(file);
         input.dispatchEvent(new Event('blur'));
         await flushMicrotasks();

@@ -78,6 +78,7 @@ import type { TaskOccurrenceAddress, TaskOccurrenceWitness } from '../../domain/
 import type {
   CommentRef,
   LocalDate,
+  StampTime,
   SubtaskRef,
   SubtaskSnapshot,
   TaskDestination,
@@ -4291,11 +4292,16 @@ export class ObsidianTaskRepository implements TaskRepository {
     if (command.text.trim().length === 0 || /[\r\n]/u.test(command.text)) {
       return this.invalidSubtask_abyssPrivate(content);
     }
-    const today = (command as unknown as { readonly today?: LocalDate }).today;
+    const lifecycle = command as unknown as {
+      readonly today?: LocalDate;
+      readonly stampTime?: StampTime;
+    };
+    const today = lifecycle.today;
     if (today === undefined) return this.invalidSubtask_abyssPrivate(content);
     const created = createTaskBlock(this.codec_abyssPrivate, {
       markdownBody: command.text,
       today,
+      ...(lifecycle.stampTime !== undefined && { stampTime: lifecycle.stampTime }),
       addCreatedDate: command.addCreatedDate,
     });
     return created.type === 'invalid'

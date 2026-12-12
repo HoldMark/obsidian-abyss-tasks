@@ -5584,7 +5584,7 @@ it.each(['Enter', 'Send', 'outside'] as const)(
     else if (gesture === 'Send') voiceButton(surface, 'Send').click();
     else document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await flushMicrotasks(0);
-    expect(await h.read('a.md')).toBe('- [ ] Existing\n- [ ] Typed task ➕ 2026-08-01\n');
+    expect(await h.read('a.md')).toBe('- [ ] Existing\n- [ ] Typed task ➕ 2026-08-01 12:00:00\n');
     expect(surface.input.isConnected).toBe(gesture !== 'outside');
     expect(media.tracks[0]?.stop).toHaveBeenCalledOnce();
   },
@@ -5614,7 +5614,7 @@ it.each(['speech pause', 'recognition'] as const)(
     voiceButton(surface, 'Send').click();
     await flushMicrotasks(0);
     expect(await h.read('a.md')).toBe(
-      '- [ ] Existing\n- [ ] Typed task Spoken detail ➕ 2026-08-01\n',
+      '- [ ] Existing\n- [ ] Typed task Spoken detail ➕ 2026-08-01 12:00:00\n',
     );
   },
 );
@@ -5648,7 +5648,7 @@ it.each(['', ' 📅 2026-10-10'])(
       expect(h.ordinaryExecute).toHaveBeenCalledTimes(opening);
     }
     expect(await h.read('a.md')).toBe(
-      `- [ ] Existing\n- [ ] First task ➕ 2026-08-01${seed}\n- [ ] Second task ➕ 2026-08-01${seed}\n`,
+      `- [ ] Existing\n- [ ] First task ➕ 2026-08-01 12:00:00${seed}\n- [ ] Second task ➕ 2026-08-01 12:00:00${seed}\n`,
     );
     expect(h.owner.snapshot()).toMatchObject({ input: 'Retained command draft', exchanges: [] });
   },
@@ -5884,8 +5884,8 @@ it.each(['stop and edit', 'one-click send'] as const)(
     await vi.advanceTimersByTimeAsync(0);
     expect(await h.read('a.md')).toBe(
       gesture === 'stop and edit'
-        ? '- [ ] Existing\n- [ ] Edited spoken task ➕ 2026-08-01\n'
-        : '- [ ] Existing\n- [ ] Spoken task ➕ 2026-08-01\n',
+        ? '- [ ] Existing\n- [ ] Edited spoken task ➕ 2026-08-01 12:00:00\n'
+        : '- [ ] Existing\n- [ ] Spoken task ➕ 2026-08-01 12:00:00\n',
     );
     expect(h.ordinaryExecute).toHaveBeenCalledOnce();
     expect(h.owner.snapshot()).toMatchObject({
@@ -7937,7 +7937,7 @@ it.each(['recording', 'recognizing', 'visible transcript'])(
     result.resolve('Dictated continuation');
     await vi.advanceTimersByTimeAsync(0);
     expect(await h.read('a.md')).toBe(
-      '- [ ] Existing\n- [ ] Typed preface Dictated continuation ➕ 2026-08-01\n',
+      '- [ ] Existing\n- [ ] Typed preface Dictated continuation ➕ 2026-08-01 12:00:00\n',
     );
     expect(h.ordinaryExecute).toHaveBeenCalledOnce();
     expect(h.owner.snapshot().exchanges).toEqual([]);
@@ -8119,7 +8119,7 @@ it('a later ordinary edit retires its pending Send and retains both editable par
   voiceButton(surface, 'Send').click();
   await vi.advanceTimersByTimeAsync(0);
   expect(await h.read('a.md')).toBe(
-    '- [ ] Existing\n- [ ] Later ordinary edit Recognized text ➕ 2026-08-01\n',
+    '- [ ] Existing\n- [ ] Later ordinary edit Recognized text ➕ 2026-08-01 12:00:00\n',
   );
 });
 

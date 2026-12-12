@@ -445,7 +445,7 @@ function allocateId(
 async function createSubtask(
   context: DependencyContext,
   command: CreateDependencySubtaskCommand,
-  lifecycle: Pick<CreateDependencySubtaskRequest, 'today' | 'addCreatedDate'> & {
+  lifecycle: Pick<CreateDependencySubtaskRequest, 'today' | 'stampTime' | 'addCreatedDate'> & {
     readonly taskPrefix: string;
     readonly applyTaskPrefixToSubtasks: boolean;
     readonly inbox: TaskInboxTagPolicy;
@@ -944,7 +944,7 @@ export class TaskDependencyService {
 
   createSubtask(
     command: CreateDependencySubtaskCommand,
-    lifecycle: Pick<CreateDependencySubtaskRequest, 'today' | 'addCreatedDate'> & {
+    lifecycle: Pick<CreateDependencySubtaskRequest, 'today' | 'stampTime' | 'addCreatedDate'> & {
       readonly taskPrefix: string;
       readonly applyTaskPrefixToSubtasks: boolean;
       readonly inbox: TaskInboxTagPolicy;

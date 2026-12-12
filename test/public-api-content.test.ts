@@ -909,7 +909,9 @@ it('does not map a committed equal-title insertion to an old occurrence when acc
     },
   });
   expect(result.receipt?.task?.target).not.toBe(old.target);
-  expect(await h.read('a.md')).toBe('- [ ] Same ➕ 2026-08-01\n- [ ] Same ➕ 2026-08-01\n');
+  expect(await h.read('a.md')).toBe(
+    '- [ ] Same ➕ 2026-08-01 12:00:00\n- [ ] Same ➕ 2026-08-01\n',
+  );
 });
 
 it('does not retain invisible plans or pins for invalid first operations', async () => {

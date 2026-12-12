@@ -874,7 +874,9 @@ it.each([
     );
     expect(committed.effects).toBe('committed');
     expect(committed.receipt).toBeDefined();
-    expect(await h.read('a.md')).toBe('- [ ] Existing\n- [ ] Continued task ➕ 2026-08-01\n');
+    expect(await h.read('a.md')).toBe(
+      '- [ ] Existing\n- [ ] Continued task ➕ 2026-08-01 12:00:00\n',
+    );
   },
 );
 

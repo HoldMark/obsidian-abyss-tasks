@@ -1130,6 +1130,7 @@ export class TaskApplicationService
     if (command.type === 'create-dependency-subtask')
       return this.createDependencySubtask_abyssPrivate(command, {
         today: reading.localDate,
+        ...stampTimeField(reading),
         addCreatedDate: settings.taskLifecycle.addCreatedDate,
         taskPrefix: settings.taskPrefix,
         applyTaskPrefixToSubtasks: settings.applyTaskPrefixToSubtasks,
@@ -1542,11 +1543,12 @@ export class TaskApplicationService
     request: TaskCreateRequest,
     initial: Extract<PreparedCreateInitial, { type: 'valid' }>,
     settings: TaskBehaviorSettings,
-    reading: Pick<ClockReading, 'localDate'>,
+    reading: ClockReading | { readonly localDate: ClockReading['localDate'] },
   ): TaskDraft {
     return {
       ...preparedCreateDraft(request, initial, settings),
       today: reading.localDate,
+      ...stampTimeField(reading),
       addCreatedDate: settings.taskLifecycle.addCreatedDate,
       addCompletionDate: settings.taskLifecycle.addCompletionDate,
     };
@@ -1655,6 +1657,7 @@ export class TaskApplicationService
     const preview = port.preview({
       ...preparedCreateDraft(request, prepared, settings),
       today: reading.localDate,
+      ...stampTimeField(reading),
       addCreatedDate: settings.taskLifecycle.addCreatedDate,
       addCompletionDate: settings.taskLifecycle.addCompletionDate,
     });
@@ -1676,6 +1679,7 @@ export class TaskApplicationService
     const context = port.previewContext({
       ...preparedCreateDraft(request, prepared, settings),
       today: reading.localDate,
+      ...stampTimeField(reading),
       addCompletionDate: settings.taskLifecycle.addCompletionDate,
     });
     return context.type === 'ready'
@@ -1807,7 +1811,7 @@ export class TaskApplicationService
   private treeDraft_abyssPrivate(
     node: TaskCreateTreeNode,
     settings: TaskBehaviorSettings,
-    reading: Pick<ClockReading, 'localDate'>,
+    reading: ClockReading | { readonly localDate: ClockReading['localDate'] },
   ): TaskDraft | undefined {
     if (!isSingleLineText(node.markdownTitle) || node.markdownTitle.trim().length === 0)
       return undefined;
@@ -2280,6 +2284,7 @@ export class TaskApplicationService
             settings,
           ),
           today: reading.localDate,
+          ...stampTimeField(reading),
           addCreatedDate: settings.taskLifecycle.addCreatedDate,
         },
       };

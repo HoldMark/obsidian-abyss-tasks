@@ -2563,7 +2563,8 @@ describe('consumed draft recovery over the real index', () => {
       submitted.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await published.promise;
       await flushMicrotasks(20);
-      const expected = '- [ ] A\n\t- [ ] QA-SP1j submitted ➕ 2026-09-05\n- [ ] B\nSentinel.\n';
+      const expected =
+        '- [ ] A\n\t- [ ] QA-SP1j submitted ➕ 2026-09-05 12:00:00\n- [ ] B\nSentinel.\n';
       expect(await h.read()).toBe(expected);
       const stack = h.state.get('taskStack').map(taskNodeRef);
       expect(stack).toEqual([h.node('A').target]);
@@ -2688,7 +2689,8 @@ describe('consumed draft recovery over the real index', () => {
         submitted.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await published.promise;
         await flushMicrotasks(20);
-        const expected = '- [ ] A\n\t- [ ] QA-SP1j submitted ➕ 2026-09-05\n- [ ] B\nSentinel.\n';
+        const expected =
+          '- [ ] A\n\t- [ ] QA-SP1j submitted ➕ 2026-09-05 12:00:00\n- [ ] B\nSentinel.\n';
         expect(await h.read()).toBe(expected);
         const live = expectDefined(
           h.el.querySelector<HTMLInputElement>('.abyss-subtask-new-input'),

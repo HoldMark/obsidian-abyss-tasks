@@ -366,7 +366,12 @@ it.each(['removed', 'ambiguous'] as const)(
       const result = await h.tasks.execute(
         change === 'removed'
           ? { type: 'delete-subtask', subtask: child.ref }
-          : { type: 'add-subtask', parent: { type: 'task', ref: root.ref }, text: 'needle child' },
+          : {
+              type: 'add-subtask',
+              parent: { type: 'task', ref: root.ref },
+              // An authored stamp is kept verbatim, so the duplicate stays byte-identical.
+              text: `needle child ➕ ${created}`,
+            },
       );
       expect(result.type).toBe('ok');
       if (change === 'ambiguous')
