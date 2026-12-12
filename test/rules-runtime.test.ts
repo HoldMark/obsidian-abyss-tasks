@@ -1396,7 +1396,7 @@ it('keeps timers through a rule status change and pauses only matching occurrenc
     then: [{ id: 'a', kind: 'setStatus', target: 'self', value: 'x' }],
   });
   await f.runtime.idle();
-  const finished = '- [x] Finish ✅ 2026-08-01\n';
+  const finished = '- [x] Finish ✅ 2026-08-01 12:00:00\n';
   expect(await f.h.read('Tasks.md')).toBe(`${finished}  - ${started} →\n${child}${other}`);
   expect(f.h.index.activeEntries()).toHaveLength(3);
   await f.enable({
@@ -1448,7 +1448,7 @@ it.each(['checkbox', 'Markdown'] as const)(
       });
     }
     await f.runtime.idle();
-    const stamp = edit === 'checkbox' ? ' ✅ 2026-08-01' : '';
+    const stamp = edit === 'checkbox' ? ' ✅ 2026-08-01 12:00:00' : '';
     expect(await f.h.read('Tasks.md')).toBe(
       `- [x] First${stamp}\n  - ${started} → 2026-08-01T12:00:00+00:00\n${later}`,
     );

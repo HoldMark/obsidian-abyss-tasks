@@ -48,7 +48,7 @@ it.each(['ordinary', 'strict', 'external'] as const)(
         occurrences: { original: { state: 'retained' } },
       });
     }
-    const checkbox = path === 'external' ? '[!] Child' : '[!] Child ✅ 2026-08-01';
+    const checkbox = path === 'external' ? '[!] Child' : '[!] Child ✅ 2026-08-01 12:00:00';
     expect(await h.read('a.md')).toBe(source.replace('[ ] Child', checkbox));
     expect(
       h.index

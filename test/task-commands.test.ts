@@ -471,7 +471,7 @@ describe('sequential exact node batches against vault source', () => {
         },
       });
       expect(await h.read('source.md')).toBe(
-        '- [ ] First 🔁 every day ➕ 2026-10-03 📅 2026-10-04\n- [x] First 🔁 every day 📅 2026-10-03 ✅ 2026-10-03\n- [x] Later ✅ 2026-10-03\n  - [ ] Child\n',
+        '- [ ] First 🔁 every day ➕ 2026-10-03 📅 2026-10-04\n- [x] First 🔁 every day 📅 2026-10-03 ✅ 2026-10-03\n- [x] Later ✅ 2026-10-03 00:00:00\n  - [ ] Child\n',
       );
     } finally {
       h.commands.dispose();
@@ -602,7 +602,7 @@ it('completes deleting children deepest first and preserves the remaining ancest
     'x',
   );
   expect(await h.read('source.md')).toBe(
-    '- [x] Parent ✅ 2026-10-03\n  - [x] Child ✅ 2026-10-03\n  - [x] Sibling ✅ 2026-10-03\n',
+    '- [x] Parent ✅ 2026-10-03 00:00:00\n  - [x] Child ✅ 2026-10-03 00:00:00\n  - [x] Sibling ✅ 2026-10-03 00:00:00\n',
   );
   h.commands.dispose();
   h.index.destroy();

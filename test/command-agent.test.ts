@@ -14168,7 +14168,9 @@ it.each([
     h.script(() => call('interpret', { intent: 'confirm', approval: currentApproval(h) }));
     await h.session.submit('Save it.');
     expect(await h.read('a.md')).toBe(
-      h.source.replace('- [ ] Root', `- [${symbol}] Root`).replace('#keep', '#keep ❌ 2026-08-01'),
+      h.source
+        .replace('- [ ] Root', `- [${symbol}] Root`)
+        .replace('#keep', '#keep ❌ 2026-08-01 12:00:00'),
     );
   },
 );

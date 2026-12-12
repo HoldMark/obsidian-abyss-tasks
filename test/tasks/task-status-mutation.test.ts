@@ -99,7 +99,7 @@ describe('guarded desired-state status', () => {
         type: 'result',
         result: { type: 'ok', changed: true },
       });
-      expect(await h.read('a.md')).toBe('- [x] cancelled ✅ 2026-08-01\n');
+      expect(await h.read('a.md')).toBe('- [x] cancelled ✅ 2026-08-01 12:00:00\n');
       expect(row(h).status).toBe('done');
     },
   );
@@ -109,11 +109,11 @@ describe('guarded desired-state status', () => {
     expect(
       await h.service.mutateStatus({ ...request(h), intent: { type: 'set-status', symbol: 'x' } }),
     ).toMatchObject({ type: 'result', result: { type: 'ok', changed: true } });
-    expect(await h.read('a.md')).toBe('- [x] cancelled ✅ 2026-08-01\n');
+    expect(await h.read('a.md')).toBe('- [x] cancelled ✅ 2026-08-01 12:00:00\n');
   });
 
   it.each([
-    ['- [-] cancelled ❌ 2026-07-01\n', '- [x] cancelled ✅ 2026-08-01\n'],
+    ['- [-] cancelled ❌ 2026-07-01\n', '- [x] cancelled ✅ 2026-08-01 12:00:00\n'],
     ['- [D] done ✅ 2026-07-01\n', '- [ ] done\n'],
   ])('toggle selects a semantic default for %s', async (source, expected) => {
     const h = await harness(source);
@@ -128,7 +128,7 @@ describe('guarded desired-state status', () => {
     expect(
       await h.service.mutateStatus({ ...request(h), intent: { type: 'set-status', symbol: 'X' } }),
     ).toMatchObject({ type: 'result', result: { type: 'ok', changed: true } });
-    expect(await h.read('a.md')).toBe('- [x] open ✅ 2026-08-01\n- [X] done\n');
+    expect(await h.read('a.md')).toBe('- [x] open ✅ 2026-08-01 12:00:00\n- [X] done\n');
     expect(
       await h.service.mutateStatus({
         ...request(h, 1),
@@ -177,7 +177,7 @@ describe('guarded desired-state status', () => {
     expect(
       await h.service.mutateStatus({ ...request(h), intent: { type: 'complete' } }),
     ).toMatchObject({ type: 'result', result: { type: 'ok', changed: true } });
-    expect(await h.read('a.md')).toBe('- [x] open 🔁 tomorrow ✅ 2026-08-01\n');
+    expect(await h.read('a.md')).toBe('- [x] open 🔁 tomorrow ✅ 2026-08-01 12:00:00\n');
   });
 
   it.each(['complete', 'toggle-completion'] as const)(
@@ -267,7 +267,7 @@ describe('guarded desired-state status', () => {
       await h.service.mutateStatus({ ...request(h), intent: { type: 'complete' } }),
     ).toMatchObject({ type: 'result', result: { type: 'ok' } });
     expect(await h.read('a.md')).toBe(
-      '- [x] task ✅ 2026-08-01\n  - 2026-08-01T11:00:00+00:00 →\n',
+      '- [x] task ✅ 2026-08-01 12:00:00\n  - 2026-08-01T11:00:00+00:00 →\n',
     );
     expect(process).toHaveBeenCalledTimes(1);
   });

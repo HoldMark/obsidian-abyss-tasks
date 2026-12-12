@@ -1011,7 +1011,7 @@ it('a verified direct status receipt does not make a separate pending draft unce
   expect(
     await h.owner.applyStatus({ target: task.target, revision: task.revision, symbol: 'x' }),
   ).toBe(true);
-  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01\n');
+  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01 12:00:00\n');
   const retained = h.owner.snapshot().proposal;
   expect(retained.changes).toHaveLength(1);
   await h.owner.flush();
@@ -1089,7 +1089,7 @@ it('a real status queued before selection settles in its original session', asyn
     h.owner.recent().find((record) => record.snapshot.id === original)?.snapshot.journal[0]
       ?.effects,
   ).toBe('committed');
-  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01\n');
+  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01 12:00:00\n');
 });
 
 it('a refused restore reports failure and restores the live selection after a competing direct write', async () => {
@@ -1111,7 +1111,7 @@ it('a refused restore reports failure and restores the live selection after a co
   expect(await expectDefined(writing)).toBe(true);
   expect(h.owner.snapshot().id).toBe(active);
   expect(h.store.activeId()).toBe(active);
-  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01\n');
+  expect(await h.read('a.md')).toBe('- [x] Existing ✅ 2026-08-01 12:00:00\n');
 });
 
 it('hide cancels queued status and selection before their admission without changing the active record', async () => {

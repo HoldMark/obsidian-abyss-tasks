@@ -5,7 +5,7 @@ import { CenterPanel } from '../src/panels/CenterPanel';
 import { RightPanel } from '../src/panels/RightPanel';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import { taskNodeAddress, type TaskCommandResult, type TaskNodeRef } from '../src/tasks';
-import { systemClock } from '../src/tasks/domain/clock';
+import { clockFrom, stampTimeOf, systemClock } from '../src/tasks/domain/clock';
 import { TrackingTicker } from '../src/ui/timeTracking/TrackingTicker';
 import { createTrackingActions } from '../src/ui/timeTracking/trackingActions';
 import {
@@ -68,6 +68,11 @@ async function trackingStack(markdown: string) {
 }
 
 type TrackingStack = Awaited<ReturnType<typeof trackingStack>>;
+
+/** The lifecycle stamp time a status change writes at the stack's current instant. */
+function stampNow(stack: Pick<TrackingStack, 'now'>): string {
+  return stampTimeOf(clockFrom(stack.now(), OFFSET_MINUTES).read());
+}
 
 /**
  * A tick the test drives, because a real interval survives a later switch to fake timers. The
@@ -714,8 +719,9 @@ describe.each(FINISH_ACTIONS)('$surface $action → $status', (choice) => {
       finishTask(h.el, choice);
       await flushMicrotasks();
 
-      const task =
-        choice.status === 'Done' ? '- [x] Alpha ✅ 2026-09-18' : '- [-] Alpha ❌ 2026-09-18';
+      const task = `${
+        choice.status === 'Done' ? '- [x] Alpha ✅ 2026-09-18' : '- [-] Alpha ❌ 2026-09-18'
+      } ${stampNow(h)}`;
       const interval = { active: OPEN_INTERVAL, stopped: FINISHED_INTERVAL, 'never started': '' }[
         tracking
       ];
@@ -745,7 +751,9 @@ it.each(['Done', 'Cancelled'] as const)(
     const choice = { surface: 'card', action: 'context menu', status } as const;
     finishTask(h.el, choice);
     await flushMicrotasks();
-    const task = status === 'Done' ? '- [x] Alpha ✅ 2026-09-18' : '- [-] Alpha ❌ 2026-09-18';
+    const task = `${
+      status === 'Done' ? '- [x] Alpha ✅ 2026-09-18' : '- [-] Alpha ❌ 2026-09-18'
+    } ${stampNow(h)}`;
     const expected = `${task}\n${PREVIOUS_INTERVAL}${FINISHED_INTERVAL}- [ ] Beta\n`;
     expect(await h.read()).toBe(expected);
 
@@ -784,7 +792,7 @@ it.each([
   await flushMicrotasks();
 
   expect(await h.read()).toBe(
-    `- [ ] Alpha\n  - [ ] Owner\n${choice.line}\n    \t- ${NOW_ATOM} →\n    - [ ] Sibling\n`,
+    `- [ ] Alpha\n  - [ ] Owner\n${choice.line} ${stampNow(h)}\n    \t- ${NOW_ATOM} →\n    - [ ] Sibling\n`,
   );
   expect(h.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Child']);
   expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['Alpha', 'Owner']);
@@ -808,7 +816,7 @@ it.each([
   await flushMicrotasks();
 
   expect(await h.read()).toBe(
-    `${choice.alpha}\n${PREVIOUS_INTERVAL}${OPEN_INTERVAL}${choice.beta}\n`,
+    `${choice.alpha} ${stampNow(h)}\n${PREVIOUS_INTERVAL}${OPEN_INTERVAL}${choice.beta} ${stampNow(h)}\n`,
   );
   expect(h.tasks.queries.activeEntries().map((entry) => entry.title)).toEqual(['Alpha']);
 });

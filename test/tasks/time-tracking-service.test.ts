@@ -623,7 +623,7 @@ describe('time tracking orchestration', () => {
             ? { type: 'toggle-completion', target }
             : { type: 'set-status', target, symbol },
         );
-        const finished = `- [${symbol}] Alpha ${stamp} 2026-09-18\n`;
+        const finished = `- [${symbol}] Alpha ${stamp} 2026-09-18 14:05:32\n`;
         expect(result).toMatchObject({ type: 'ok', changed: true });
         expect(await read(stack.app, 'a.md')).toBe(finished + entries + child);
         expect(activeTitles(stack)).toEqual(['Alpha', 'Alpha', 'Bravo', 'Child']);

@@ -24,7 +24,7 @@ describe('TaskApplicationApi toggle-completion', () => {
     seedTaskCache(app, 't.md', [{ task: ' ', parent: -1, line: 0 }]);
     await toggleFirstTask(app);
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toMatch(/^- \[x\] task 📅 2026-06-24 ✅ \d{4}-\d{2}-\d{2}$/);
+    expect(content).toMatch(/^- \[x\] task 📅 2026-06-24 ✅ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u);
     expect(content).not.toContain('2026-01-01');
   });
 
@@ -34,7 +34,9 @@ describe('TaskApplicationApi toggle-completion', () => {
     seedTaskCache(app, 't.md', [{ task: ' ', parent: -1, line: 0 }]);
     await toggleFirstTask(app);
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toBe(`- [x] task 📅 ${today} ✅ ${today}`);
+    expect(content).toMatch(
+      new RegExp(String.raw`^- \[x\] task 📅 ${today} ✅ ${today} \d{2}:\d{2}:\d{2}$`, 'u'),
+    );
   });
 
   it('toggles a blockquote task and preserves the "> " prefix', async () => {
@@ -43,7 +45,9 @@ describe('TaskApplicationApi toggle-completion', () => {
     seedTaskCache(app, 't.md', [{ task: ' ', parent: -1, line: 0 }]);
     await toggleFirstTask(app);
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toBe(`> - [x] quoted task ✅ ${today}`);
+    expect(content).toMatch(
+      new RegExp(String.raw`^> - \[x\] quoted task ✅ ${today} \d{2}:\d{2}:\d{2}$`, 'u'),
+    );
   });
 
   it('toggles done to open, strips ✅ date', async () => {
@@ -60,7 +64,9 @@ describe('TaskApplicationApi toggle-completion', () => {
     seedTaskCache(app, 't.md', [{ task: '-', parent: -1, line: 0 }]);
     await toggleFirstTask(app);
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toBe(`- [x] cancelled task ✅ ${today}`);
+    expect(content).toMatch(
+      new RegExp(String.raw`^- \[x\] cancelled task ✅ ${today} \d{2}:\d{2}:\d{2}$`, 'u'),
+    );
   });
 
   it('out-of-bounds task.line falls back to rawText scan and toggles the task', async () => {

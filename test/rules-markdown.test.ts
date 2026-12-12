@@ -177,7 +177,9 @@ describe('rule writes through the task application', () => {
       () => h.index.resolve(root.ref).type === 'exact',
     );
     expect(result.state).toBe('changed');
-    expect(await h.read('a.md')).toBe('- [x] A ✅ 2026-08-01\n  - 2026-08-01T10:00:00+00:00 →\n');
+    expect(await h.read('a.md')).toBe(
+      '- [x] A ✅ 2026-08-01 12:00:00\n  - 2026-08-01T10:00:00+00:00 →\n',
+    );
   });
   it('uses completion stamps and recurrence handling', async () => {
     const h = await harness({ 'a.md': '- [ ] A 🔁 every day 📅 2026-08-01\n' });

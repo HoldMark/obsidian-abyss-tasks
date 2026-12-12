@@ -32,7 +32,7 @@ import type {
   TaskRef,
   TaskSnapshot,
 } from '../src/tasks';
-import { clockFrom } from '../src/tasks/domain/clock';
+import { clockFrom, stampTimeOf } from '../src/tasks/domain/clock';
 import { TagGroupAppearanceModal } from '../src/ui/TagGroupAppearanceModal';
 import { TaskModal } from '../src/ui/TaskModal';
 import type { CreationPresentationController } from '../src/ui/creation/CreationPresentationController';
@@ -6184,7 +6184,10 @@ describe('real shell completion with running timers', () => {
         expect(current.subtasks[1]?.timeEntries[0]?.state).toBe('running');
         const file = expectDefined(app.vault.getFileByPath('tracked.md'));
         expect(await app.vault.read(file)).toBe(
-          source.replace('[ ] Leaf', '[x] Leaf ✅ 2026-09-05'),
+          source.replace(
+            '[ ] Leaf',
+            `[x] Leaf ✅ 2026-09-05 ${stampTimeOf(clockFrom(start + duration, 420).read())}`,
+          ),
         );
         expect(state.get('taskStack').map((node) => node.title)).toEqual(
           selected === 'Owner' ? ['Root', 'Owner'] : ['Root', 'Owner', 'Leaf'],

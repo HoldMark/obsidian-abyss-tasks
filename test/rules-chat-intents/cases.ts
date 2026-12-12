@@ -94,9 +94,9 @@ export const intentCases: RuleIntentCase[] = [
         effects: {
           before: family,
           after: family
-            .replace('[ ] Child', '[x] Child ✅ 2026-12-10')
-            .replace('[/] Grandchild', '[x] Grandchild ✅ 2026-12-10')
-            .replace('[ ] Cancel me', '[-] Cancel me ❌ 2026-12-10'),
+            .replace('[ ] Child', '[x] Child ✅ 2026-12-10 12:00:00')
+            .replace('[/] Grandchild', '[x] Grandchild ✅ 2026-12-10 12:00:00')
+            .replace('[ ] Cancel me', '[-] Cancel me ❌ 2026-12-10 12:00:00'),
           counts: [1, 2],
         },
       },

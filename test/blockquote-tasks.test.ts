@@ -307,7 +307,9 @@ describe('blockquote tasks — toggle write-path', () => {
       target: { type: 'task', ref: task.ref },
     });
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toBe(`> - [x] quoted ✅ ${today}`);
+    expect(content).toMatch(
+      new RegExp(String.raw`^> - \[x\] quoted ✅ ${today} \d{2}:\d{2}:\d{2}$`, 'u'),
+    );
   });
 
   it('unchecks a "> - [x]" task, strips ✅, and preserves the prefix', async () => {
@@ -334,6 +336,11 @@ describe('blockquote tasks — toggle write-path', () => {
       target: { type: 'task', ref: task.ref },
     });
     const content = await app.vault.cachedRead(expectDefined(app.vault.getMarkdownFiles()[0]));
-    expect(content).toBe(`> - [x] quoted ✅ ${today}\r\n> - [ ] other\r\n`);
+    expect(content).toMatch(
+      new RegExp(
+        String.raw`^> - \[x\] quoted ✅ ${today} \d{2}:\d{2}:\d{2}\r\n> - \[ \] other\r\n$`,
+        'u',
+      ),
+    );
   });
 });

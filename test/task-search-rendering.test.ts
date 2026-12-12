@@ -1180,7 +1180,7 @@ describe.each(['search', 'tasks'] as const)('%s exact commands', (mode) => {
         };
         expect(execute.mock.calls[0]?.[0]).toEqual(expectedCommands[action]);
         const expectedLines = {
-          toggle: '    - [x] needle ✅ 2026-10-05',
+          toggle: '    - [x] needle ✅ 2026-10-05 12:00:00',
           status: '    - [/] needle',
           priority: '    - [ ] needle 🔺',
         };
