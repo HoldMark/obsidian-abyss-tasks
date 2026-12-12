@@ -391,6 +391,19 @@ describe('formatTaskLine', () => {
     expect(formatTaskLine('# heading')).toBe('# heading');
   });
 
+  it('keeps lifecycle stamp times when canonicalizing', () => {
+    expect(formatTaskLine('- [x] Task ✅ 2026-12-12 17:43:45 #a ➕ 2026-12-11 09:15')).toBe(
+      '- [x] Task #a ➕ 2026-12-11 09:15 ✅ 2026-12-12 17:43:45',
+    );
+    expect(formatTaskLine('- [-] Task ❌ 2026-12-12 08:00:00')).toBe(
+      '- [-] Task ❌ 2026-12-12 08:00:00',
+    );
+  });
+
+  it('leaves an invalid time after a stamp in the title', () => {
+    expect(formatTaskLine('- [ ] Task ➕ 2026-12-12 25:00')).toBe('- [ ] Task 25:00 ➕ 2026-12-12');
+  });
+
   it('leaves already-canonical line unchanged', () => {
     const line =
       '- [ ] Buy milk #shopping ⏰ 09:00 ⏫ 🔁 every day 🛫 2026-01-01 ⏳ 2026-01-10 📅 2026-01-20 ❌ 2026-01-21 ✅ 2026-01-22';

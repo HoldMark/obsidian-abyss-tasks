@@ -133,6 +133,16 @@ interface FormattedTaskFields {
   readonly tags: readonly string[];
 }
 
+// Lifecycle stamps (➕ ❌ ✅) may carry ` HH:MM[:SS]`; it is kept verbatim with the date.
+const LIFECYCLE_STAMP = String.raw`\d{4}-\d{2}-\d{2}(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:]))?`;
+const CREATED_STAMP_RE = new RegExp(`➕\\s*(${LIFECYCLE_STAMP})`, 'u');
+const CANCELLED_STAMP_RE = new RegExp(`❌\\s*(${LIFECYCLE_STAMP})`, 'u');
+const DONE_STAMP_RE = new RegExp(`✅\\s*(${LIFECYCLE_STAMP})`, 'u');
+
+function everyStamp(pattern: RegExp): RegExp {
+  return new RegExp(pattern.source, 'gu');
+}
+
 function firstCapture(pattern: RegExp, source: string): string | undefined {
   return pattern.exec(source)?.[1];
 }
@@ -148,12 +158,12 @@ function formattedTaskFields(rest: string): FormattedTaskFields {
     durationMatch: matchDuration(rest),
     priority: firstCapture(/([🔺⏫🔼🔽⏬])/u, rest),
     recurrence: nonEmptyTrimmedCapture(/🔁\s*([^📅⏳🛫✅❌⏰🔺⏫🔼🔽⏬\n]*)/u, rest),
-    createdDate: firstCapture(/➕\s*(\d{4}-\d{2}-\d{2})/u, rest),
+    createdDate: firstCapture(CREATED_STAMP_RE, rest),
     startDate: firstCapture(/🛫\s*(\d{4}-\d{2}-\d{2})/u, rest),
     scheduledDate: firstCapture(/⏳\s*(\d{4}-\d{2}-\d{2})/u, rest),
     dueDate: firstCapture(/📅\s*(\d{4}-\d{2}-\d{2})/u, rest),
-    cancelledDate: firstCapture(/❌\s*(\d{4}-\d{2}-\d{2})/u, rest),
-    doneDate: firstCapture(/✅\s*(\d{4}-\d{2}-\d{2})/u, rest),
+    cancelledDate: firstCapture(CANCELLED_STAMP_RE, rest),
+    doneDate: firstCapture(DONE_STAMP_RE, rest),
     tags: Array.from(rest.matchAll(/#[\w/-]+/gu), (match) => match[0]),
   };
 }
@@ -167,12 +177,12 @@ function titleWithoutMetadata(
     .replace(/⏰\s*\d{1,2}:\d{2}/gu, '')
     .replace(/[🔺⏫🔼🔽⏬]/gu, '')
     .replace(/🔁\s*[^📅⏳🛫✅❌⏰🔺⏫🔼🔽⏬\n]*/gu, '')
-    .replace(/➕\s*\d{4}-\d{2}-\d{2}/gu, '')
+    .replace(everyStamp(CREATED_STAMP_RE), '')
     .replace(/🛫\s*\d{4}-\d{2}-\d{2}/gu, '')
     .replace(/⏳\s*\d{4}-\d{2}-\d{2}/gu, '')
     .replace(/📅\s*\d{4}-\d{2}-\d{2}/gu, '')
-    .replace(/❌\s*\d{4}-\d{2}-\d{2}/gu, '')
-    .replace(/✅\s*\d{4}-\d{2}-\d{2}/gu, '')
+    .replace(everyStamp(CANCELLED_STAMP_RE), '')
+    .replace(everyStamp(DONE_STAMP_RE), '')
     .replace(/#[\w/-]+/gu, '')
     .replace(/\s{2,}/gu, ' ')
     .trim();
