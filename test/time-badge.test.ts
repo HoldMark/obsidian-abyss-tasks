@@ -283,17 +283,17 @@ describe('inspector tracked time badge', () => {
     expect(body(el).hasAttribute('title')).toBe(false);
   });
 
-  it('leads the dependency badge in the chips row', async () => {
+  it('leads the priority chip in the chips row', async () => {
     const { el } = await inspector(UNTRACKED);
 
     const row = expectDefined(el.querySelector<HTMLElement>('.abyss-chips-row'));
-    const dependency = expectDefined(row.querySelector<HTMLElement>('.abyss-dep-badge'));
+    const priority = expectDefined(row.querySelector<HTMLElement>('.abyss-priority-chip'));
 
     // Time is the pair the row reads first: the chip that plans it, then the total spent on it.
     expect(
       expectDefined(badge(el).previousElementSibling).classList.contains('abyss-chip-time'),
     ).toBe(true);
-    expect(badge(el).nextElementSibling).toBe(dependency);
+    expect(badge(el).nextElementSibling).toBe(priority);
   });
 
   it('keeps that order across a re-render', async () => {
@@ -306,7 +306,7 @@ describe('inspector tracked time badge', () => {
     // The badge outlives the row it sat in, so the rebuilt row re-places it rather than making a
     // new one, and the order is the order it is placed in.
     expect(badge(harness.el).nextElementSibling).toBe(
-      expectDefined(row().querySelector<HTMLElement>('.abyss-dep-badge')),
+      expectDefined(row().querySelector<HTMLElement>('.abyss-priority-chip')),
     );
   });
 
@@ -584,7 +584,7 @@ describe('inspector tracked time badge', () => {
  * the stylesheet, which is why these assertions look at the rules rather than at the tree.
  */
 describe('inspector tracked time badge weight', () => {
-  it('is composed as the dependency badge beside it, and wears the same pill', async () => {
+  it('is composed as one pill of two buttons, like the chips beside it', async () => {
     const { el } = await inspector(UNTRACKED);
 
     expect(badge(el).className).toBe('abyss-chip abyss-time-badge');
@@ -601,10 +601,9 @@ describe('inspector tracked time badge weight', () => {
     expect(cssDeclarationValue(inner, 'height')).toBe('100%');
   });
 
-  it('takes its hover states from the dependency badge rules rather than copies of them', () => {
-    expect(cssRuleSelectorsFor(css, '.abyss-time-badge:hover')).toContain('.abyss-dep-badge:hover');
+  it('takes its hover states from the shared chip and selection rules', () => {
     expect(cssRuleSelectorsFor(css, '.abyss-time-badge-toggle:hover')).toContain(
-      '.abyss-dep-badge-add:hover',
+      '.abyss-task-card.is-selected',
     );
     // A chip beside it takes its hover fill from `.abyss-chip:hover`, which the badge's own
     // rest-state fill would outrank by source order, so the badge says the same thing again. It
@@ -620,12 +619,8 @@ describe('inspector tracked time badge weight', () => {
   it('keeps a focused segment ring inside the pill the two segments share', () => {
     const ring = cssDeclarationsFor(css, '.abyss-time-badge > button:focus-visible');
 
-    // The ring itself is still the shared one every control in the inspector wears, and the
-    // dependency badge is still named beside it, so the two badges cannot answer focus differently.
+    // The ring itself is still the shared one every control in the inspector wears.
     expect(cssDeclarationValue(ring, 'outline')).toBe('2px solid var(--interactive-accent)');
-    expect(cssRuleSelectorsFor(css, '.abyss-time-badge > button:focus-visible')).toContain(
-      '.abyss-dep-badge > button:focus-visible',
-    );
     // Only the offset is answered again, and it ties the shared rule, so reading both in source
     // order is what says the inset is the one a focused segment resolves to.
     expect([...ring.matchAll(/outline-offset: ([^;]+);/gu)].map((match) => match[1])).toEqual([
@@ -634,19 +629,13 @@ describe('inspector tracked time badge weight', () => {
     ]);
   });
 
-  it('sits the glyph the dependency badge distance from its value', () => {
+  it('sits the glyph a chip text inset from its value', () => {
     const inset = (selector: string): string | undefined =>
       cssDeclarationValue(cssDeclarationsFor(css, selector), 'padding-inline');
 
     // 10px is where a neighbouring chip starts its own text.
     expect(inset('.abyss-time-badge > .abyss-time-badge-body')).toBe('10px var(--size-2-1)');
     expect(inset('.abyss-time-badge > .abyss-time-badge-toggle')).toBe('var(--size-2-1) 10px');
-    expect(inset('.abyss-time-badge > .abyss-time-badge-body')).toBe(
-      inset('.abyss-dep-badge > .abyss-dep-badge-body'),
-    );
-    expect(inset('.abyss-time-badge > .abyss-time-badge-toggle')).toBe(
-      inset('.abyss-dep-badge > .abyss-dep-badge-add'),
-    );
   });
 
   it('draws the glyph at the weight of the plus beside it', () => {

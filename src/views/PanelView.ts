@@ -719,11 +719,6 @@ export class PanelView extends ItemView {
     const railEl = layout.createDiv({ cls: 'abyss-rail' });
     const leftEl = layout.createDiv({ cls: 'abyss-left' });
     const centerShell = layout.createDiv({ cls: 'abyss-center-shell' });
-    if (!Platform.isMobile)
-      this.statusBarCleanup_abyssPrivate = mountPanelStatusBarInset(
-        centerShell,
-        this.app.workspace,
-      );
     const compactLeftButton = centerShell.createEl('button');
     compactLeftButton.addClass('abyss-compact-pane-button', 'abyss-compact-pane-button--left');
     compactLeftButton.setAttrs({
@@ -743,6 +738,15 @@ export class PanelView extends ItemView {
     const centerEl = centerShell.createDiv({ cls: 'abyss-center' });
     const quickCaptureHost = centerShell.createDiv({ cls: 'abyss-quick-capture-host' });
     const rightEl = layout.createDiv({ cls: 'abyss-right' });
+    if (!Platform.isMobile) {
+      // The host's floating status bar can cover the bottom of either pane; each reserves its own.
+      const releases = [centerShell, rightEl].map((pane) =>
+        mountPanelStatusBarInset(pane, this.app.workspace),
+      );
+      this.statusBarCleanup_abyssPrivate = () => {
+        for (const release of releases) release();
+      };
+    }
     this.compactPaneAccess_abyssPrivate.mount({
       layout,
       left: leftEl,

@@ -1762,9 +1762,9 @@ export class RightPanel {
     this.renderTaskHeader_abyssPrivate(task);
     this.renderTaskMetadata_abyssPrivate(task);
     this.sections_abyssPrivate.renderDescriptionSection(task);
-    this.dependencies_abyssPrivate.renderSections();
-    this.sections_abyssPrivate.renderSubtaskSection(task);
     this.sections_abyssPrivate.renderCommentSection(task, commentTimeContext);
+    this.sections_abyssPrivate.renderSubtaskSection(task);
+    this.dependencies_abyssPrivate.renderSections();
     this.undo_abyssPrivate.render(this.el_abyssPrivate);
   }
 
@@ -1786,7 +1786,7 @@ export class RightPanel {
         event.stopPropagation();
         this.restoreDependencyFrame_abyssPrivate();
         this.el_abyssPrivate
-          .querySelector<HTMLElement>('.abyss-inspector-back, .abyss-dep-badge-body')
+          .querySelector<HTMLElement>('.abyss-inspector-back, .abyss-dep-add')
           ?.focus();
       });
     }
@@ -2057,7 +2057,6 @@ export class RightPanel {
     this.renderTaskMetadata_abyssPrivate(task);
     const next = this.el_abyssPrivate.querySelector('.abyss-chips-row:last-child');
     if (next !== null && old !== null) old.replaceWith(next);
-    this.dependencies_abyssPrivate.updateBadge();
   }
 
   private renderTaskMetadata_abyssPrivate(task: TaskLike): void {
@@ -2067,12 +2066,9 @@ export class RightPanel {
     this.planningSurfaces_abyssPrivate.renderDateChip(chips, task);
     this.planningSurfaces_abyssPrivate.renderTimeChip(chips, task);
     if (this.tasks_abyssPrivate !== undefined) {
-      // Tracked time reads with the chips that plan the task, so it leads the dependency badge.
-      // Both are placed by the order of these calls, which is the order they keep in the row.
+      // Tracked time reads with the chips that plan the task, placed by the order of these calls.
       this.timeBadge_abyssPrivate?.render(chips);
       this.planningSurfaces_abyssPrivate.registerTrackingControls();
-      chips.createSpan({ cls: 'abyss-chip abyss-dep-badge' });
-      this.dependencies_abyssPrivate.updateBadge();
     }
     this.planningSurfaces_abyssPrivate.renderPriorityChip(chips, task);
     this.planningSurfaces_abyssPrivate.renderRecurrenceChip(chips, task);

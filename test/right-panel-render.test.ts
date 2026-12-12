@@ -813,7 +813,7 @@ describe('RightPanel.renderTask', () => {
       (element) => element.textContent,
     );
 
-    expect(headings).toEqual(['Description', 'Sub-tasks', 'Comments']);
+    expect(headings).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
     expect(el.querySelector('.abyss-right-divider')).toBeNull();
   });
 
@@ -1376,7 +1376,7 @@ describe('RightPanel.renderTask', () => {
     expect(chip?.getAttribute('data-priority')).toBe('A');
   });
 
-  it('keeps an empty dependency badge directly after date and time before priority', async () => {
+  it('keeps priority directly after date and time without a dependency badge', async () => {
     const selected = task({
       title: 'Ordered metadata',
       planning: { due: '2026-06-25', time: '09:30' },
@@ -1389,21 +1389,33 @@ describe('RightPanel.renderTask', () => {
     const { state, el } = await makePanel({}, tasks);
     state.set('taskStack', [selected]);
 
-    const children = [...expectDefined(el.querySelector<HTMLElement>('.abyss-chips-row')).children];
-    expect(children.slice(0, 4).map((child) => child.className)).toEqual([
+    const row = expectDefined(el.querySelector<HTMLElement>('.abyss-chips-row'));
+    const children = [...row.children];
+    expect(children.slice(0, 3).map((child) => child.className)).toEqual([
       'abyss-chip',
       'abyss-chip abyss-chip-time',
-      'abyss-chip abyss-dep-badge',
       'abyss-chip abyss-priority-chip abyss-priority-chip--B',
     ]);
-    const dependency = expectDefined(children[2]);
-    expect(dependency.querySelector('.abyss-dep-lock')?.textContent).toBe('🔒');
-    expect(dependency.querySelector('[data-dependency-count="blocked-by"]')?.textContent).toBe('0');
-    expect(dependency.querySelector('[data-dependency-count="blocks"]')).toHaveProperty(
-      'hidden',
-      true,
-    );
-    expect(dependency.querySelector('.abyss-dep-badge-add')?.textContent).toBe('+');
+    expect(row.querySelector('.abyss-dep-lock, [data-dependency-count]')).toBeNull();
+  });
+
+  it('orders description, comments, sub-tasks, then both dependency sections', async () => {
+    const selected = task({ title: 'Ordered sections' });
+    const tasks: TaskApplicationApi = {
+      queries: queryApiForTasks(() => [selected]),
+      execute: vi.fn<TaskApplicationApi['execute']>(),
+    };
+    const { state, el } = await makePanel({}, tasks);
+    state.set('taskStack', [selected]);
+    expect(
+      Array.from(
+        el.querySelectorAll<HTMLElement>('.abyss-right-section-label'),
+        (element) => element.textContent,
+      ),
+    ).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(
+      Array.from(el.querySelectorAll('.abyss-dep-section-count'), (count) => count.textContent),
+    ).toEqual(['0/0', '0/0']);
   });
 
   it.each(['A', 'B', 'C', 'E', 'F'] as const)(
@@ -1447,22 +1459,6 @@ describe('RightPanel.renderTask', () => {
     expect(tagChips).toHaveLength(2);
     expect(tagChips[0]?.textContent).toContain('#work');
     expect(tagChips[1]?.textContent).toContain('#home/kitchen');
-  });
-
-  it('renders the dependency control before the first tag and add-tag control', async () => {
-    const selected = task({ title: 'Tagged', tags: ['#work'] });
-    const tasks: TaskApplicationApi = {
-      queries: queryApiForTasks(() => [selected]),
-      execute: vi.fn<TaskApplicationApi['execute']>(),
-    };
-    const { state, el } = await makePanel({}, tasks);
-    state.set('taskStack', [selected]);
-    const tag = expectDefined(el.querySelector<HTMLElement>('.abyss-chip-tag'));
-    const row = expectDefined(el.querySelector<HTMLElement>('.abyss-chips-row'));
-    const dependency = expectDefined(row.querySelector<HTMLElement>('.abyss-dep-badge'));
-    const addTag = expectDefined(row.querySelector<HTMLElement>('[aria-label="Add tag"]'));
-    expect(dependency.compareDocumentPosition(tag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(dependency.compareDocumentPosition(addTag)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('does not render a removable chip for a tag lookalike inside inline code', async () => {

@@ -2315,7 +2315,9 @@ it('routes the real modal picker before its parent and releases child scopes fir
     const parent = expectDefined(push.mock.calls[0])[0];
     const parentEscape = expectDefined(register.mock.calls.find((call) => call[1] === 'Escape'))[2];
     const badge = expectDefined(
-      document.querySelector<HTMLButtonElement>('.abyss-modal .abyss-dep-badge-body'),
+      document.querySelector<HTMLButtonElement>(
+        '.abyss-modal [data-dependency-direction="blocked-by"] .abyss-dep-add',
+      ),
     );
     badge.click();
     const picker = expectDefined(

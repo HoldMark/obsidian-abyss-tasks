@@ -254,7 +254,7 @@ describe('canonical task-node drag sources', () => {
     expect(payload.task).toEqual(h.node('A'));
     expect(payload.task.path.map((node) => node.title)).toEqual(['B', 'A']);
     expect(payload.task.node).toBe(payload.task.path[1]);
-    expect(h.el.querySelector('.abyss-dep-section')).toBeNull();
+    expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
     expect(h.sub('A')).toBe(row);
     expect(row.isConnected).toBe(true);
     expect(row.innerHTML).toBe(before);
@@ -265,12 +265,10 @@ describe('canonical task-node drag sources', () => {
   });
 
   it.each(['dragend', 'escape', 'detach', 'detach-panel', 'destroy'] as const)(
-    'clears a %s source and temporary sections for both source kinds',
+    'clears a %s source and its drop preview for both source kinds',
     async (ending) => {
       for (const kind of ['center', 'subtask'] as const) {
         const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child 🆔 child\n');
-        if (kind === 'subtask')
-          expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
         const source = kind === 'center' ? h.card('A') : h.sub('Child');
         drag(source, 'dragstart');
         drag(h.section('blocked-by'), 'dragover');
@@ -279,7 +277,7 @@ describe('canonical task-node drag sources', () => {
         await flushMicrotasks();
         expect(h.state.get('draggingTaskNode')).toBeNull();
         expect(h.el.querySelector('.is-drop-target, .is-drop-disabled')).toBeNull();
-        if (kind === 'center' || ending === 'destroy')
+        if (kind === 'subtask' && ending === 'destroy')
           expect(h.el.querySelector('.abyss-dep-section')).toBeNull();
         else expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
         expect(h.execute).not.toHaveBeenCalled();
@@ -315,8 +313,6 @@ describe('dependency section drops', () => {
       const location = h.node('A');
       const order = h.index.listNodes().map(({ node }) => node.title);
       const source = kind === 'center' ? h.card('A') : h.sub('A');
-      if (kind === 'subtask')
-        expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
       const centerOrder = h.centerEl.textContent;
       drag(source, 'dragstart');
       const target = h.section(direction);
@@ -391,9 +387,8 @@ describe('dependency section drops', () => {
 });
 
 describe('dependency drop disclosure and eligibility', () => {
-  it('preserves plus-first section geometry when native pointer focus reaches a subtask before dragstart', async () => {
+  it('preserves section geometry when native pointer focus reaches a subtask before dragstart', async () => {
     const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child\n');
-    expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
     const sections = [...h.el.querySelectorAll('.abyss-dep-section')];
     const source = h.sub('Child');
     expect(source.getAttribute('tabindex')).toBe('-1');
@@ -415,31 +410,27 @@ describe('dependency drop disclosure and eligibility', () => {
     ['center', 'blocks'],
     ['subtask', 'blocked-by'],
     ['subtask', 'blocks'],
-  ] as const)(
-    'keeps explicit add disclosure after a %s drop on %s commits',
-    async (kind, direction) => {
-      const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child 🆔 child\n');
-      expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
-      const sourceTitle = kind === 'center' ? 'A' : 'Child';
-      drag(kind === 'center' ? h.card(sourceTitle) : h.sub(sourceTitle), 'dragstart');
-      drag(h.section(direction), 'drop');
-      expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
+  ] as const)('keeps both sections after a %s drop on %s commits', async (kind, direction) => {
+    const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child 🆔 child\n');
+    const sourceTitle = kind === 'center' ? 'A' : 'Child';
+    drag(kind === 'center' ? h.card(sourceTitle) : h.sub(sourceTitle), 'dragstart');
+    drag(h.section(direction), 'drop');
+    expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
 
-      await flushMicrotasks(40);
+    await flushMicrotasks(40);
 
-      const dependent = h.node(direction === 'blocked-by' ? 'B' : sourceTitle);
-      expect(dependent.node.dependsOn).toEqual([
-        direction === 'blocked-by' ? h.node(sourceTitle).node.dependencyId : 'b',
-      ]);
-      expect(h.execute).toHaveBeenCalledOnce();
-      expect(h.section(direction).querySelectorAll('.abyss-dep-row')).toHaveLength(1);
-      expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
-      expect(h.state.get('draggingTaskNode')).toBeNull();
-    },
-  );
+    const dependent = h.node(direction === 'blocked-by' ? 'B' : sourceTitle);
+    expect(dependent.node.dependsOn).toEqual([
+      direction === 'blocked-by' ? h.node(sourceTitle).node.dependencyId : 'b',
+    ]);
+    expect(h.execute).toHaveBeenCalledOnce();
+    expect(h.section(direction).querySelectorAll('.abyss-dep-row')).toHaveLength(1);
+    expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
+    expect(h.state.get('draggingTaskNode')).toBeNull();
+  });
 
   it.each(['center', 'subtask'] as const)(
-    'keeps explicit add disclosure when a %s drop fails to commit',
+    'keeps both sections when a %s drop fails to commit',
     async (kind) => {
       const markdown = '- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child 🆔 child\n';
       const h = await harness(markdown);
@@ -448,7 +439,6 @@ describe('dependency drop disclosure and eligibility', () => {
         cause: 'repository-error',
         contentState: 'unknown',
       });
-      expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
       drag(kind === 'center' ? h.card('A') : h.sub('Child'), 'dragstart');
       drag(h.section('blocked-by'), 'drop');
 
@@ -457,13 +447,12 @@ describe('dependency drop disclosure and eligibility', () => {
       expect(h.execute).toHaveBeenCalledOnce();
       expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
       expect(h.el.querySelector('.abyss-dep-row')).toBeNull();
-      expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
       expect(h.state.get('draggingTaskNode')).toBeNull();
       expect(await h.read()).toBe(markdown);
     },
   );
 
-  it('does not close another task disclosure when an earlier drop finishes', async () => {
+  it('keeps another task sections when an earlier drop finishes', async () => {
     const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n- [ ] Other 🆔 other\n');
     const execute = expectDefined(h.execute.getMockImplementation());
     let commit: (() => void) | undefined;
@@ -474,11 +463,9 @@ describe('dependency drop disclosure and eligibility', () => {
       await pending;
       return execute(command);
     });
-    expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
     drag(h.card('A'), 'dragstart');
     drag(h.section('blocked-by'), 'drop');
     h.state.openInspectorDependency(h.node('Other'));
-    expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
 
     expectDefined(commit)();
     await flushMicrotasks(40);
@@ -505,16 +492,16 @@ describe('dependency drop disclosure and eligibility', () => {
     expect(section.classList.contains('is-drop-disabled')).toBe(false);
   });
 
-  it('uses the whole existing section grammar and restores the integrated plus when the drag ends', async () => {
+  it('keeps the same always-visible sections as drop targets through a center drag', async () => {
     const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
-    expect(h.el.querySelector('.abyss-dep-section')).toBeNull();
-    expect(h.el.querySelector('.abyss-dep-badge-add')).not.toBeNull();
+    const sections = [...h.el.querySelectorAll('.abyss-dep-section')];
+    expect(sections.map((section) => section.textContent)).toEqual([
+      'Blocked by0/0+Add dependency',
+      'Blocks0/0+Add dependency',
+    ]);
     const card = h.card('A');
     drag(card, 'dragstart');
-    expect(
-      [...h.el.querySelectorAll('.abyss-dep-section')].map((section) => section.textContent),
-    ).toEqual(['Blocked by+Add dependency', 'Blocks+Add dependency']);
-    expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
+    expect([...h.el.querySelectorAll('.abyss-dep-section')]).toEqual(sections);
     const section = h.section('blocks');
     const markup = section.innerHTML;
     drag(section.querySelector<HTMLElement>('.abyss-dep-add') ?? section, 'dragenter');
@@ -526,20 +513,22 @@ describe('dependency drop disclosure and eligibility', () => {
     drag(section, 'dragleave', { relatedTarget: h.el });
     expect(section.classList.contains('is-drop-target')).toBe(false);
     drag(card, 'dragend');
-    expect(h.el.querySelector('.abyss-dep-section')).toBeNull();
-    expect(h.el.querySelector('.abyss-dep-badge-add')).not.toBeNull();
+    expect([...h.el.querySelectorAll('.abyss-dep-section')]).toEqual(sections);
   });
 
   it.each(['center', 'subtask'] as const)(
-    'preserves explicit add disclosure when a %s drag is cancelled and the badge body still opens search',
+    'keeps both sections when a %s drag is cancelled and a section still opens search',
     async (kind) => {
       const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b\n  - [ ] Child\n');
-      expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-add')).click();
       drag(kind === 'center' ? h.card('A') : h.sub('Child'), 'dragstart');
       activeDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       expect(h.state.get('draggingTaskNode')).toBeNull();
       expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
-      expectDefined(h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-body')).click();
+      expectDefined(
+        h.el.querySelector<HTMLButtonElement>(
+          '[data-dependency-direction="blocked-by"] .abyss-dep-add',
+        ),
+      ).click();
       expect(h.el.querySelector('.abyss-dep-search input')).not.toBeNull();
     },
   );

@@ -57,6 +57,7 @@ import {
   expectDefined,
   flushMicrotasks,
   loadPluginStyles,
+  methodOf,
   seedTaskCache,
   task,
   useRealMoment,
@@ -167,6 +168,54 @@ describe('PanelView host styles', () => {
     const panelProperties = cssDeclarations(css, '.abyss-panel-view').map(({ prop }) => prop);
     expect(panelProperties).not.toContain('padding');
     expect(panelProperties).not.toContain('overflow');
+  });
+});
+
+describe('PanelView desktop status-bar inset', () => {
+  it('reserves the floating status bar separately for the centre and inspector panes', async () => {
+    const app = await createAppWithFiles({ 'tasks.md': '- [ ] Root\n' });
+    const application = configuredTaskApplication(app, DEFAULT_SETTINGS, { authority: true });
+    await application.index.initialize();
+    const bar = activeDocument.body.createDiv({ cls: 'status-bar' });
+    const real = methodOf(HTMLElement.prototype, 'getBoundingClientRect');
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this === bar) return new DOMRect(600, 873, 400, 27);
+      if (this.matches('.abyss-right')) return new DOMRect(700, 40, 320, 860);
+      if (this.matches('.abyss-center-shell')) return new DOMRect(48, 40, 500, 860);
+      return real.call(this);
+    });
+    const leaf = new (WorkspaceLeaf as unknown as { new (app: App): WorkspaceLeaf })(app);
+    const view = new PanelView(
+      leaf,
+      DEFAULT_SETTINGS,
+      makeTagManager(app),
+      application.index,
+      application.tasks,
+      application.statusRegistry,
+      async () => {},
+    );
+    activeDocument.body.append(view.containerEl);
+    await view.onOpen();
+    const pane = (selector: string): HTMLElement =>
+      expectDefined(view.containerEl.querySelector<HTMLElement>(selector));
+    const right = pane('.abyss-right');
+    const center = pane('.abyss-center-shell');
+    const inset = (element: HTMLElement): string =>
+      element.style.getPropertyValue('--abyss-shell-bottom-inset');
+    try {
+      await vi.waitFor(() => {
+        expect(inset(right)).toBe('27px');
+      });
+      expect(inset(center)).toBe('0px');
+    } finally {
+      await view.onClose();
+      view.containerEl.remove();
+      bar.remove();
+    }
+    expect(inset(right)).toBe('');
+    expect(inset(center)).toBe('');
   });
 });
 

@@ -52,7 +52,7 @@ async function fixture() {
 
 const surfaces = [
   ['sessions', '.abyss-time-badge-body', '.abyss-time-tracking-popover--sessions'],
-  ['dependencies', '.abyss-dep-badge-body', '.abyss-dep-search'],
+  ['dependencies', '[data-dependency-direction="blocked-by"] .abyss-dep-add', '.abyss-dep-search'],
   ['comment links', '.abyss-comment-input', '.abyss-link-suggest'],
   ['title links', '.abyss-right-title-view', '.abyss-link-suggest'],
 ] as const;

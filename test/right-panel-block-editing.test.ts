@@ -1662,7 +1662,7 @@ describe('RightPanel block editing', () => {
   });
 
   it.each([false, true])(
-    'keeps the dependency badge after a typed input defers metadata (prior status edits: %s)',
+    'keeps the dependency sections after a typed input defers metadata (prior status edits: %s)',
     async (statusFirst) => {
       const h = await inspectorHarness('- [ ] Owner #remove\n  - [ ] Child', 'Owner');
       const stop = subscribeInspectorReconciliation(h);
@@ -1681,7 +1681,8 @@ describe('RightPanel block editing', () => {
         return execute(command);
       });
       try {
-        const badge = expectDefined(h.el.querySelector('.abyss-dep-badge-body'));
+        const sections = [...h.el.querySelectorAll('.abyss-dep-section')];
+        expect(sections).toHaveLength(2);
         const remove = expectDefined(
           h.el.querySelector<HTMLButtonElement>('.abyss-chip-tag .abyss-chip-remove'),
         );
@@ -1699,11 +1700,11 @@ describe('RightPanel block editing', () => {
         await flushMicrotasks(30);
         expect(h.node('Owner').node.tags).toEqual([]);
         expect(h.el.querySelector('.abyss-tag-input')).toBe(input);
-        expect(h.el.querySelector('.abyss-dep-badge-body')).toBe(badge);
+        expect([...h.el.querySelectorAll('.abyss-dep-section')]).toEqual(sections);
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await flushMicrotasks(30);
         expect(h.el.querySelector('.abyss-tag-input')).toBeNull();
-        expect(h.el.querySelector('.abyss-dep-badge-body')).not.toBeNull();
+        expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
       } finally {
         release.resolve();
         stop();

@@ -652,7 +652,7 @@ async function dependencyScroll(host: Host, measure: Measure, record: RecordScro
   const original = await host.vault.read(file);
   try {
     await measure('ui.inspector.dependencies', async () => {
-      await click('.abyss-dep-badge-body');
+      await click('[data-dependency-direction="blocked-by"] .abyss-dep-add');
       const input = element<HTMLInputElement>('.abyss-dep-search input');
       for (const query of ['Profile', 'database']) {
         input.value = query;

@@ -35,6 +35,17 @@ import {
 import { prepareTaskPanelViewport, useTaskPanelViewport } from './support/taskPanelViewport';
 import { searchUiCompleted } from './support/taskSearchUiHarness';
 
+const BLOCKED_BY_ADD = '[data-dependency-direction="blocked-by"] .abyss-dep-add';
+const BLOCKS_ADD = '[data-dependency-direction="blocks"] .abyss-dep-add';
+
+/** The relation counts the two dependency section headers show, in the order they render. */
+function dependencySummary(root: HTMLElement): string {
+  const count = (direction: string): string =>
+    root.querySelector(`[data-dependency-direction="${direction}"] .abyss-dep-section-count`)
+      ?.textContent ?? 'missing';
+  return `Dependencies: blocked by ${count('blocked-by')}; blocks ${count('blocks')}`;
+}
+
 useRealMoment();
 useTaskPanelViewport();
 afterEach(() => {
@@ -149,9 +160,7 @@ describe('dependency picker visible containment', () => {
   ];
 
   it.each(
-    cases.flatMap((entry) =>
-      ['badge', 'blocked-by', 'blocks'].map((source) => ({ ...entry, source })),
-    ),
+    cases.flatMap((entry) => ['blocked-by', 'blocks'].map((source) => ({ ...entry, source }))),
   )(
     'contains the $source picker in $name, using the actual containing block',
     async ({ viewport, panel, overlay, anchor, limit, position, source }) => {
@@ -186,11 +195,7 @@ describe('dependency picker visible containment', () => {
         clientWidth: { configurable: true, value: expectDefined(panel[2]) - h.el.clientLeft },
         clientHeight: { configurable: true, value: expectDefined(panel[3]) - h.el.clientTop },
       });
-      if (source !== 'badge') button(h.el, '.abyss-dep-badge-add').click();
-      const selector =
-        source === 'badge'
-          ? '.abyss-dep-badge-body'
-          : `[data-dependency-direction="${source}"] .abyss-dep-add`;
+      const selector = `[data-dependency-direction="${source}"] .abyss-dep-add`;
       const trigger = button(h.el, selector);
       vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
         new DOMRect(anchor[0], anchor[1], 24, 24),
@@ -228,9 +233,7 @@ describe('dependency picker visible containment', () => {
           (overlay === undefined ? 5 - 13 : 9 - 19),
       ).toBe(position[1]);
       expect(picker.classList.contains('abyss-popover-anchored')).toBe(true);
-      expect(picker.querySelectorAll('.abyss-dep-search-direction')).toHaveLength(
-        source === 'badge' ? 2 : 0,
-      );
+      expect(picker.querySelectorAll('.abyss-dep-search-direction')).toHaveLength(0);
       const input = await search(h.el, 'New child');
       expect(h.el.ownerDocument.activeElement).toBe(input);
       expect(
@@ -284,15 +287,14 @@ describe('dependency picker visible containment', () => {
         });
       focus.call(this, options);
     });
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKS_ADD).click();
     expect(calls).toEqual([{ positioned: true, preventScroll: true }]);
-    button(h.el, '[data-direction="blocks"]').click();
-    await searchUiCompleted(expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')));
     (await search(h.el, 'Invalid 🆔 authored')).dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
     );
     await flushMicrotasks(30);
-    expect(calls).toHaveLength(3);
+    // Opening focuses the input, and the rejected commit returns focus to it.
+    expect(calls).toHaveLength(2);
     expect(
       calls.every(({ positioned, preventScroll }) => positioned && preventScroll === true),
     ).toBe(true);
@@ -346,7 +348,7 @@ describe('dependency picker visible containment', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
-      if (this.matches('.abyss-dep-badge-body')) return new DOMRect(300, anchorTop, 24, 24);
+      if (this.matches(BLOCKED_BY_ADD)) return new DOMRect(300, anchorTop, 24, 24);
       if (this.matches('.abyss-dep-search')) return new DOMRect(0, 0, 160, height);
       return real.call(this);
     });
@@ -378,11 +380,11 @@ describe('dependency picker visible containment', () => {
         callback(0);
       });
     };
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const picker = expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search'));
     const first = expectDefined(observers[0]);
     expect(first.targets).toEqual(
-      expect.arrayContaining([picker, modal, block, h.el, button(h.el, '.abyss-dep-badge-body')]),
+      expect.arrayContaining([picker, modal, block, h.el, button(h.el, BLOCKED_BY_ADD)]),
     );
     expect(first.targets).toEqual(expect.arrayContaining([...picker.children]));
     expect(picker.style.getPropertyValue('--abyss-pop-top')).toBe('296px');
@@ -467,7 +469,7 @@ describe('dependency picker visible containment', () => {
     const panelRect = vi
       .spyOn(h.el, 'getBoundingClientRect')
       .mockReturnValue(new DOMRect(100, 100, 400, 500));
-    const trigger = button(h.el, '.abyss-dep-badge-body');
+    const trigger = button(h.el, BLOCKED_BY_ADD);
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 300, 24, 24));
     trigger.click();
     const picker = expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search'));
@@ -851,22 +853,19 @@ describe('inspector subtask row removal', () => {
     expect(value('.abyss-undo-row button:focus-visible', 'outline')).toBe(
       '2px solid var(--interactive-accent)',
     );
-    expect(value('.abyss-dep-badge:hover', 'background')).toBe('var(--background-modifier-hover)');
-    expect(value('.abyss-dep-badge.abyss-chip', 'padding')).toBe('0');
-    expect(value('.abyss-dep-badge > button', 'padding')).toBe('3px var(--size-2-3)');
-    // The text starts where a neighbouring chip's does, which is 10px in from the pill.
-    expect(value('.abyss-dep-badge > .abyss-dep-badge-body', 'padding-inline')).toBe(
-      '10px var(--size-2-1)',
+    expect(value('.abyss-dep-section > .abyss-dep-section-toggle', 'background')).toBe(
+      'transparent',
     );
-    expect(value('.abyss-dep-badge > .abyss-dep-badge-add', 'padding-inline')).toBe(
-      'var(--size-2-1) 10px',
+    expect(value('.abyss-dep-section > .abyss-dep-section-toggle', 'border')).toBe('0');
+    expect(value('.abyss-dep-section > .abyss-dep-section-toggle', 'cursor')).toBe('pointer');
+    expect(value('.abyss-dep-section .abyss-dep-list', 'overflow-y')).toBe('auto');
+    expect(value('.abyss-dep-section .abyss-dep-list', 'max-height')).toMatch(/^calc\(\s*5 \*/u);
+    expect(value('.abyss-dep-section', 'flex-shrink')).toBe('0');
+    expect(value('.abyss-layout > .abyss-right', 'padding-block-end')).toBe(
+      'calc(var(--abyss-shell-bottom-inset, 0px) + var(--size-4-3))',
     );
-    expect(value('.abyss-dep-badge > button', 'gap')).toBe('var(--size-2-1)');
-    expect(value('.abyss-dep-badge-add:hover', 'background')).toBe(
-      'var(--background-modifier-active-hover)',
-    );
+    expect(value('.abyss-modal > .modal-content', 'padding')).toBe('0 0 var(--size-4-5)');
     expect(value('.abyss-right-section-count', 'padding')).toBe('0 var(--size-2-3)');
-    expect(value('.abyss-dep-divider', 'background')).toBe('var(--text-muted)');
     expect(value('.abyss-dep-indicator', 'gap')).toBe('1px');
     expect(value('.abyss-dep-indicator', 'margin-inline-end')).toBe('-2px');
     expect(Number(value('.abyss-dep-indicator-divider', 'opacity'))).toBeLessThan(1);
@@ -1232,7 +1231,7 @@ describe('inspector dependency navigation', () => {
       'blocker.md': blocker,
       'unrelated.md': unrelated,
     });
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Candidate');
     const sections = [...h.el.querySelectorAll('.abyss-dep-section')];
     const matches = () =>
@@ -1545,7 +1544,7 @@ describe('owned dependency destination editing', () => {
     };
     const history = local.innerState_abyssPrivate.get('inspectorBackStack');
     const original = JSON.stringify(history);
-    button(el, '.abyss-dep-badge-body').click();
+    button(el, BLOCKED_BY_ADD).click();
     const input = await search(el, 'Created child');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flushMicrotasks(30);
@@ -1581,7 +1580,7 @@ describe('owned dependency destination editing', () => {
         throw new Error('Expected real committed creation');
       return { ...result, outcome: { ...result.outcome, dependencyId: 'unproven' } };
     });
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Private draft');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flushMicrotasks();
@@ -1603,7 +1602,7 @@ describe('owned dependency destination editing', () => {
     const captured = notices();
     const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(h.api, 'execute').mockRejectedValueOnce(new Error('private content'));
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Draft child');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flushMicrotasks();
@@ -1946,16 +1945,13 @@ describe('TaskModal dependency selection', () => {
       const duplicates = el.querySelectorAll<HTMLElement>('.abyss-subtask-label');
       expectDefined(duplicates[1]).click();
       expect(el.querySelector('.abyss-right-title')?.textContent).toBe('Current');
-      button(el, '.abyss-dep-badge-add').click();
       button(el, '[aria-label="Add dependency: Blocked by"]').click();
       const input = await search(el, 'Candidate');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       await flushMicrotasks(30);
       expect(el.querySelector('.abyss-right-title')?.textContent).toBe('Current');
-      expect(button(el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
-        'Dependencies: blocked by 1; blocks 0',
-      );
+      expect(dependencySummary(el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
       const current = expectDefined(
         h.index
           .listNodes()
@@ -1985,9 +1981,7 @@ describe('TaskModal dependency selection', () => {
       ).toBe('ok');
       await flushMicrotasks(30);
       expect(el.querySelector('.abyss-right-title')?.textContent).toBe('Current');
-      expect(button(el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
-        'Dependencies: blocked by 1; blocks 0',
-      );
+      expect(dependencySummary(el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
     },
   );
 
@@ -2050,7 +2044,6 @@ describe('RightPanel dependency inspector', () => {
       expect(rebuildTaskSelection(selected.root, stack)).toEqual(stack);
       h.state.set('taskStack', stack);
       const execute = vi.spyOn(h.api, 'execute');
-      button(h.el, '.abyss-dep-badge-add').click();
       button(h.el, '[aria-label="Add dependency: Blocked by"]').click();
       const input = await search(h.el, 'Candidate');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
@@ -2058,9 +2051,7 @@ describe('RightPanel dependency inspector', () => {
       await flushMicrotasks(50);
       expect(await execute.mock.results[0]?.value).toMatchObject({ type: 'ok' });
       expect(await h.read()).toBe(wanted);
-      expect(button(h.el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
-        'Dependencies: blocked by 1; blocks 0',
-      );
+      expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
     },
   );
 
@@ -2070,8 +2061,7 @@ describe('RightPanel dependency inspector', () => {
       '\n- [ ] Parent\n  - [ ] Current\n  - [ ] Current\n- [ ] Candidate 🆔 candidate\n';
     await h.app.vault.modify(h.file, changed);
     await flushMicrotasks(20);
-    const oldBadge = h.el.querySelector<HTMLButtonElement>('.abyss-dep-badge-body');
-    oldBadge?.click();
+    button(h.el, BLOCKED_BY_ADD).click();
     expect(h.el.querySelectorAll('[role="option"]:not([disabled])')).toHaveLength(0);
     expect(await h.read()).toBe(changed.slice(1));
   });
@@ -2082,7 +2072,7 @@ describe('RightPanel dependency inspector', () => {
       const h = await harness('- [ ] Current\n- [ ] Candidate\n');
       const add = vi.spyOn(h.el.ownerDocument, 'addEventListener');
       const remove = vi.spyOn(h.el.ownerDocument, 'removeEventListener');
-      button(h.el, '.abyss-dep-badge-body').click();
+      button(h.el, BLOCKED_BY_ADD).click();
       const input = await search(h.el, 'Candidate');
       const owned = add.mock.calls.filter(([type]) =>
         ['scroll', 'focusin', 'pointerdown'].includes(type),
@@ -2091,10 +2081,6 @@ describe('RightPanel dependency inspector', () => {
       if (mode === 'destroy') h.panel.destroy();
       if (mode === 'selection') h.state.set('taskStack', [h.node('Candidate').root]);
       if (mode === 'success') {
-        button(h.el, '[data-direction="blocks"]').click();
-        await searchUiCompleted(
-          expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')),
-        );
         button(h.el, '[role="option"]').click();
         await flushMicrotasks(50);
         expect(h.el.querySelector('.abyss-dep-search input')).toBe(input);
@@ -2121,7 +2107,7 @@ describe('RightPanel dependency inspector', () => {
     const add = vi.spyOn(h.el.ownerDocument, 'addEventListener');
     const remove = vi.spyOn(h.el.ownerDocument, 'removeEventListener');
     for (let count = 0; count < 2; count++) {
-      button(h.el, '.abyss-dep-badge-body').click();
+      button(h.el, BLOCKED_BY_ADD).click();
       closePickerWithEscape(await search(h.el, ''));
     }
     const scrollCallbacks = add.mock.calls
@@ -2155,108 +2141,38 @@ describe('RightPanel dependency inspector', () => {
     );
   });
 
-  it('renders a neutral empty dependency badge and restores directional counts after adding one', async () => {
-    const h = await harness('- [ ] Current\n- [ ] Candidate\n');
+  it('counts done and total relations in the section headers', async () => {
+    const h = await harness('- [ ] Current 🆔 current\n- [ ] Before 🆔 before\n- [ ] After\n');
     cleanups.unshift(
       h.index.subscribe(() => {
         h.state.updateInspectorSelection([h.node('Current').root]);
       }),
     );
-    const badge = expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-badge'));
-    const body = button(badge, '.abyss-dep-badge-body');
-    const plus = button(badge, '.abyss-dep-badge-add');
-    const lock = expectDefined(body.querySelector<HTMLElement>('.abyss-dep-lock'));
-    const blockedBy = expectDefined(
-      body.querySelector<HTMLElement>('[data-dependency-count="blocked-by"]'),
-    );
-    const divider = expectDefined(body.querySelector<HTMLElement>('.abyss-dep-divider'));
-    const blocks = expectDefined(
-      body.querySelector<HTMLElement>('[data-dependency-count="blocks"]'),
-    );
-
-    expect(body.children).toHaveLength(4);
-    expect(lock.textContent).toBe('🔒');
-    expect(lock.querySelector('svg')).toBeNull();
-    expect(lock.getAttribute('aria-hidden')).toBe('true');
-    expect(blockedBy.dataset['dependencyCount']).toBe('blocked-by');
-    expect(blocks.dataset['dependencyCount']).toBe('blocks');
-    expect([...body.children].filter((child) => !child.hasAttribute('hidden'))).toEqual([
-      lock,
-      blockedBy,
-    ]);
-    expect(lock.classList).not.toContain('abyss-dep-count-blocked-by');
-    expect(lock.classList).not.toContain('abyss-dep-count-blocks');
-    expect(blockedBy.classList).not.toContain('abyss-dep-count-blocked-by');
-    expect(blockedBy.textContent).toBe('0');
-    expect(divider.hidden).toBe(true);
-    expect(blocks.hidden).toBe(true);
-    expect(body.getAttribute('aria-label')).toBe('Dependencies: blocked by 0; blocks 0');
-    expect(body.hasAttribute('title')).toBe(false);
-    expect(plus.parentElement).toBe(badge);
-    expect(body.contains(plus)).toBe(false);
-    expect(plus.getAttribute('aria-label')).toBe('Add dependency sections');
-    expect(plus.hasAttribute('title')).toBe(false);
-
-    const decoy = body.createSpan({ cls: 'abyss-dep-test-decoy' });
-    body.insertBefore(decoy, blockedBy);
-    body.click();
-    expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
-    expect(decoy.className).toBe('abyss-dep-test-decoy');
-    expect(blockedBy.textContent).toBe('0');
-    expect(blockedBy.className).toBe('abyss-dep-count');
-    expect(divider.hidden).toBe(true);
-    expect(blocks.hidden).toBe(true);
-    closePickerWithEscape(await search(h.el, ''));
-
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/0');
     await h.api.execute({
       type: 'add-dependency',
-      blocker: h.node('Candidate').target,
+      blocker: h.node('Current').target,
+      dependent: h.node('After').target,
+    });
+    await flushMicrotasks(30);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/1');
+    await h.api.execute({
+      type: 'add-dependency',
+      blocker: h.node('Before').target,
       dependent: h.node('Current').target,
     });
     await flushMicrotasks(30);
-
-    const updatedBody = button(h.el, '.abyss-dep-badge-body');
-    const updatedDivider = expectDefined(
-      updatedBody.querySelector<HTMLElement>('.abyss-dep-divider'),
-    );
-    const updatedBlockedBy = expectDefined(
-      updatedBody.querySelector<HTMLElement>('[data-dependency-count="blocked-by"]'),
-    );
-    const updatedBlocks = expectDefined(
-      updatedBody.querySelector<HTMLElement>('[data-dependency-count="blocks"]'),
-    );
-    expect(updatedDivider.hidden).toBe(false);
-    expect(updatedBlocks.hidden).toBe(false);
-    expect(updatedBlockedBy.classList).toContain('abyss-dep-count-blocked-by');
-    expect(updatedBlocks.classList).toContain('abyss-dep-count-blocks');
-
-    await h.api.execute({ type: 'toggle-completion', target: h.node('Candidate').target });
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/1');
+    await h.api.execute({ type: 'toggle-completion', target: h.node('Before').target });
     await flushMicrotasks(30);
-
-    const settledBody = button(h.el, '.abyss-dep-badge-body');
-    const settledLock = expectDefined(settledBody.querySelector<HTMLElement>('.abyss-dep-lock'));
-    const settledBlockedBy = expectDefined(
-      settledBody.querySelector<HTMLElement>('[data-dependency-count="blocked-by"]'),
-    );
-    const settledDivider = expectDefined(
-      settledBody.querySelector<HTMLElement>('.abyss-dep-divider'),
-    );
-    const settledBlocks = expectDefined(
-      settledBody.querySelector<HTMLElement>('[data-dependency-count="blocks"]'),
-    );
-    expect([...settledBody.children].filter((child) => !child.hasAttribute('hidden'))).toEqual([
-      settledLock,
-      settledBlockedBy,
-    ]);
-    expect(settledLock.className).toBe('abyss-dep-lock');
-    expect(settledBlockedBy.className).toBe('abyss-dep-count');
-    expect(settledDivider.hidden).toBe(true);
-    expect(settledBlocks.hidden).toBe(true);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 1/1; blocks 0/1');
+    expect(h.el.querySelectorAll('.abyss-dep-row')).toHaveLength(2);
+    expect(h.el.querySelector('[data-dependency-direction="blocked-by"] .is-done')).not.toBeNull();
   });
 
   it('keeps blank Create hidden and exposes a focusable nonblank action', async () => {
     const h = await harness('- [ ] Current\n');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const create = button(h.el, '.abyss-dep-search-create');
     expect(create.hidden).toBe(true);
     expect(activeWindow.getComputedStyle(create).display).toBe('none');
@@ -2273,66 +2189,23 @@ describe('RightPanel dependency inspector', () => {
     expect(activeWindow.getComputedStyle(create).display).toBe('none');
   });
 
-  it('updates inspector lock color from active relations and retains completed rows', async () => {
-    const h = await harness('- [ ] Current 🆔 current\n- [ ] Before 🆔 before\n- [ ] After\n');
-    cleanups.unshift(
-      h.index.subscribe(() => {
-        h.state.updateInspectorSelection([h.node('Current').root]);
-      }),
-    );
-    const check = (color: string | undefined, counts: string) => {
-      const body = button(h.el, '.abyss-dep-badge-body');
-      const lock = expectDefined(body.querySelector('.abyss-dep-lock'));
-      expect(body.textContent).toBe(`🔒${counts}`);
-      expect(lock.classList.contains('abyss-dep-count-blocked-by')).toBe(color === 'blocked-by');
-      expect(lock.classList.contains('abyss-dep-count-blocks')).toBe(color === 'blocks');
-      expect(lock.textContent).toBe('🔒');
-    };
-    check(undefined, '00');
-    await h.api.execute({
-      type: 'add-dependency',
-      blocker: h.node('Current').target,
-      dependent: h.node('After').target,
-    });
-    await flushMicrotasks(30);
-    check('blocks', '01');
-    await h.api.execute({
-      type: 'add-dependency',
-      blocker: h.node('Before').target,
-      dependent: h.node('Current').target,
-    });
-    await flushMicrotasks(30);
-    check('blocked-by', '11');
-    await h.api.execute({ type: 'toggle-completion', target: h.node('Before').target });
-    await flushMicrotasks(30);
-    check('blocks', '01');
-    await h.api.execute({ type: 'toggle-completion', target: h.node('Current').target });
-    await flushMicrotasks(30);
-    check(undefined, '00');
-    expect(h.el.querySelectorAll('.abyss-dep-row')).toHaveLength(2);
-    expect(h.el.querySelector('[data-dependency-direction="blocked-by"] .is-done')).not.toBeNull();
-  });
-
-  it('opens the general picker blocked-by with a direction selector and fixes section pickers', async () => {
+  it('opens each section picker with its direction fixed', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    button(h.el, '.abyss-dep-badge-body').click();
-    expect(button(h.el, '[data-direction="blocked-by"]').getAttribute('aria-pressed')).toBe('true');
-    expect(button(h.el, '[data-direction="blocks"]').getAttribute('aria-pressed')).toBe('false');
-    button(h.el, '[data-direction="blocks"]').click();
-    await searchUiCompleted(expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')));
-    expect(button(h.el, '[data-direction="blocks"]').getAttribute('aria-pressed')).toBe('true');
-    closePickerWithEscape(await search(h.el, ''));
-
-    button(h.el, '.abyss-dep-badge-add').click();
-    button(h.el, '[aria-label="Add dependency: Blocks"]').click();
-    expect(h.el.querySelector('[aria-label="Dependency direction"]')).toBeNull();
+    for (const selector of [BLOCKED_BY_ADD, BLOCKS_ADD]) {
+      button(h.el, selector).click();
+      expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
+      expect(h.el.querySelector('[aria-label="Dependency direction"]')).toBeNull();
+      expect(h.el.querySelectorAll('[data-direction]')).toHaveLength(0);
+      closePickerWithEscape(await search(h.el, ''));
+      expect(activeDocument.activeElement).toBe(button(h.el, selector));
+    }
   });
 
   it('keeps invalid creation inline with its draft and no Notice', async () => {
     const captured = notices();
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
     const execute = vi.spyOn(h.api, 'execute');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Brand new 🆔 authored');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flushMicrotasks();
@@ -2345,33 +2218,21 @@ describe('RightPanel dependency inspector', () => {
     expect(await h.read()).toBe('- [ ] Current\n- [ ] Candidate\n');
   });
 
-  it.each(['general', 'fixed'] as const)(
-    'creates a linked child from the %s picker without a success Notice',
-    async (context) => {
-      const captured = notices();
-      const h = await harness('- [ ] Current\n');
-      if (context === 'general') {
-        button(h.el, '.abyss-dep-badge-body').click();
-        button(h.el, '[data-direction="blocks"]').click();
-        await searchUiCompleted(
-          expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')),
-        );
-      } else {
-        button(h.el, '.abyss-dep-badge-add').click();
-        button(h.el, '[aria-label="Add dependency: Blocks"]').click();
-      }
-      const input = await search(h.el, 'Brand new');
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      await flushMicrotasks();
-      expect(await h.read()).toBe(
-        '- [ ] Current 🆔 generate\n\t- [ ] Brand new ➕ 2026-09-05 12:00:00 ⛔ generate\n',
-      );
-      expect(h.el.querySelector('.abyss-dep-search input')).toBe(input);
-      expect(input.value).toBe('');
-      expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['Current']);
-      expect(captured).toHaveLength(0);
-    },
-  );
+  it('creates a linked child from the blocks picker without a success Notice', async () => {
+    const captured = notices();
+    const h = await harness('- [ ] Current\n');
+    button(h.el, '[aria-label="Add dependency: Blocks"]').click();
+    const input = await search(h.el, 'Brand new');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks();
+    expect(await h.read()).toBe(
+      '- [ ] Current 🆔 generate\n\t- [ ] Brand new ➕ 2026-09-05 12:00:00 ⛔ generate\n',
+    );
+    expect(h.el.querySelector('.abyss-dep-search input')).toBe(input);
+    expect(input.value).toBe('');
+    expect(h.state.get('taskStack').map((node) => node.title)).toEqual(['Current']);
+    expect(captured).toHaveLength(0);
+  });
 
   it('keeps shared chip sizing and interaction rhythm, in the pill its neighbours wear', async () => {
     if (!Platform.isDesktop) throw new Error('CSS fixture needs desktop runtime');
@@ -2384,17 +2245,16 @@ describe('RightPanel dependency inspector', () => {
 
     expect(value('.abyss-chip', 'height')).toBe('24px');
     expect(value('.abyss-chip', 'font-size')).toBe('var(--font-ui-smaller)');
-    expect(value('.abyss-dep-badge.abyss-chip', 'height')).toBe('24px');
+    expect(value('.abyss-time-badge.abyss-chip', 'height')).toBe('24px');
     // The chips beside it are buttons, so what they render is the host's own button fill rather
     // than the one `.abyss-chip` asks for. The badge is a span and has to name that fill itself,
     // and it declares no border at all so the chip's own border and hover accent reach it.
-    expect(value('.abyss-dep-badge.abyss-chip', 'border')).toBeUndefined();
-    expect(value('.abyss-dep-badge.abyss-chip', 'background')).toBe('var(--interactive-normal)');
+    expect(value('.abyss-time-badge.abyss-chip', 'border')).toBeUndefined();
+    expect(value('.abyss-time-badge.abyss-chip', 'background')).toBe('var(--interactive-normal)');
     // The pill is 24px with its border counted in, so a 24px child would stand over it.
-    expect(value('.abyss-dep-badge > button', 'height')).toBe('100%');
-    expect(value('.abyss-dep-badge > button', 'gap')).toBe('var(--size-2-1)');
-    expect(value('.abyss-dep-badge > button', 'font')).toBe('inherit');
-    expect(value('.abyss-dep-lock', 'color')).toBe('var(--text-muted)');
+    expect(value('.abyss-time-badge > button', 'height')).toBe('100%');
+    expect(value('.abyss-time-badge > button', 'gap')).toBe('var(--size-2-1)');
+    expect(value('.abyss-time-badge > button', 'font')).toBe('inherit');
     expect(value('.abyss-dep-count-blocked-by', 'color')).toBe(
       'var(--abyss-dependency-blocked-by)',
     );
@@ -2402,20 +2262,20 @@ describe('RightPanel dependency inspector', () => {
     // The badge restates what a chip beside it takes on hover, because the rest-state fill it needs
     // is declared later than `.abyss-chip:hover` and ties it. Reading both is what keeps the two
     // from drifting apart again.
-    expect(value('.abyss-dep-badge:hover', 'background')).toBe('var(--background-modifier-hover)');
-    expect(value('.abyss-dep-badge:hover', 'background')).toBe(
+    expect(value('.abyss-time-badge:hover', 'background')).toBe('var(--background-modifier-hover)');
+    expect(value('.abyss-time-badge:hover', 'background')).toBe(
       value('.abyss-chip:hover', 'background'),
     );
     // Nothing in the badge rules touches the border on hover, so the chip's accent still lands.
-    expect(value('.abyss-dep-badge:hover', 'border-color')).toBeUndefined();
+    expect(value('.abyss-time-badge:hover', 'border-color')).toBeUndefined();
     expect(value('.abyss-chip:hover', 'border-color')).toBe('var(--interactive-accent)');
-    expect(value('.abyss-dep-badge > button:focus-visible', 'outline')).toBe(
+    expect(value('.abyss-time-badge > button:focus-visible', 'outline')).toBe(
       '2px solid var(--interactive-accent)',
     );
     // The count and the plus sit 4px apart inside one pill, so that ring is drawn inside the
     // segment by a later rule of the same weight. Reading both offsets in source order is what
     // says the inset is the one a focused segment resolves to.
-    const ring = cssDeclarationsFor(css, '.abyss-dep-badge > button:focus-visible');
+    const ring = cssDeclarationsFor(css, '.abyss-time-badge > button:focus-visible');
     expect([...ring.matchAll(/outline-offset: ([^;]+);/gu)].map((match) => match[1])).toEqual([
       '2px',
       '-2px',
@@ -2425,17 +2285,13 @@ describe('RightPanel dependency inspector', () => {
   it('keeps a search draft through a proven selection refresh and drops it on another task', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
     const acquire = vi.spyOn(InteractionRegistry.prototype, 'acquire');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const lease = acquire.mock.results[0];
     if (lease?.type !== 'return') throw new Error('Picker did not acquire ownership');
     const release = vi.spyOn(lease.value, 'release');
     const input = await search(h.el, 'Candidate');
-    button(h.el, '[data-direction="blocks"]').click();
-    await searchUiCompleted(expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')));
     input.focus();
     h.state.set('taskStack', [h.node('Current').root]);
-    expect(h.el.querySelectorAll('[data-direction]')).toHaveLength(2);
-    expect(button(h.el, '[data-direction="blocks"]').getAttribute('aria-pressed')).toBe('true');
     expect(activeDocument.activeElement).toBe(input);
     await h.api.execute({
       type: 'patch',
@@ -2464,7 +2320,7 @@ describe('RightPanel dependency inspector', () => {
       }
       const doc = h.el.ownerDocument;
       const execute = vi.spyOn(h.api, 'execute');
-      button(h.el, '.abyss-dep-badge-body').click();
+      button(h.el, BLOCKED_BY_ADD).click();
       const input = await search(h.el, 'Candidate');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       const selected = input.getAttribute('aria-activedescendant');
@@ -2501,27 +2357,9 @@ describe('RightPanel dependency inspector', () => {
     },
   );
 
-  it('preserves a direction control through refresh without changing its action', async () => {
-    const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    button(h.el, '.abyss-dep-badge-body').click();
-    const input = await search(h.el, 'Candidate');
-    const direction = button(h.el, '[data-direction="blocks"]');
-    direction.focus();
-    const focus = vi.spyOn(direction, 'focus');
-
-    h.state.set('taskStack', [h.node('Current').root]);
-
-    expect(h.el.ownerDocument.activeElement).toBe(direction);
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
-    expect(direction.getAttribute('aria-pressed')).toBe('false');
-    direction.click();
-    expect(direction.getAttribute('aria-pressed')).toBe('true');
-    expect(h.el.ownerDocument.activeElement).toBe(input);
-  });
-
   it('falls back to the input when the focused result is rebuilt without losing selection', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Candidate');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     const option = button(h.el, '[aria-selected="true"]');
@@ -2541,7 +2379,7 @@ describe('RightPanel dependency inspector', () => {
 
   it('falls back to the input if the retained Create control becomes hidden', async () => {
     const h = await harness('- [ ] Current\n');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Candidate');
     const create = button(h.el, '.abyss-dep-search-create');
     create.focus();
@@ -2557,7 +2395,7 @@ describe('RightPanel dependency inspector', () => {
     const h = await harness('- [ ] Current\n');
     const pending = deferred<TaskCommandResult>();
     vi.spyOn(h.api, 'execute').mockReturnValue(pending.promise);
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Candidate');
     const create = button(h.el, '.abyss-dep-search-create');
     create.focus();
@@ -2640,13 +2478,11 @@ describe('RightPanel dependency inspector', () => {
 
   it('reconciles counterpart completion and missing IDs through normal index events without discarding an editing draft', async () => {
     const h = await harness('- [ ] Current ⛔ blocker\n- [ ] Blocker 🆔 blocker\n');
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Keep this query');
     await h.api.execute({ type: 'toggle-completion', target: h.node('Blocker').target });
     await flushMicrotasks();
-    expect(button(h.el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
-      'Dependencies: blocked by 0; blocks 0',
-    );
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 1/1; blocks 0/0');
     expect(h.el.querySelector('.abyss-dep-row .is-done')).not.toBeNull();
     expect(input.value).toBe('Keep this query');
     await h.app.vault.modify(h.file, '\n- [ ] Current ⛔ blocker\n');
@@ -2660,11 +2496,8 @@ describe('RightPanel dependency inspector', () => {
     );
     expect(h.node('Active').node.description).toBe('Hidden prerequisite description');
     expect(h.el.textContent).toContain('Own description');
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    expect(button(h.el, '.abyss-dep-badge-body').getAttribute('aria-label')).toBe(
-      'Dependencies: blocked by 2; blocks 1',
-    );
-    expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 1/4; blocks 0/1');
     const rows = [...h.el.querySelectorAll('.abyss-dep-row')];
     expect(rows.map((row) => row.textContent)).toEqual([
       'Active',
@@ -2681,68 +2514,97 @@ describe('RightPanel dependency inspector', () => {
     expect(rows[3]?.querySelector('[aria-label="Remove ambiguous dependency"]')).not.toBeNull();
     expect(h.el.textContent).not.toContain('Hidden prerequisite description');
     for (const section of h.el.querySelectorAll('.abyss-dep-section'))
-      expect(section.lastElementChild?.textContent).toBe('+Add dependency');
+      expect(section.querySelector('.abyss-dep-section-body')?.lastElementChild?.textContent).toBe(
+        '+Add dependency',
+      );
   });
 
-  it('latches top-plus disclosure through search, focus and drag changes until selection changes', async () => {
+  it('always shows both empty sections, each with only its add row, after the sub-tasks', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-    const badge = button(h.el, '.abyss-dep-badge-body');
-    const plus = button(h.el, '.abyss-dep-badge-add');
-    expect([badge.tabIndex, plus.tabIndex]).toEqual([0, 0]);
-    badge.click();
-    expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-    closePickerWithEscape(await search(h.el, ''));
-    expect(activeDocument.activeElement).toBe(badge);
-    plus.click();
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    expect(h.el.querySelector('.abyss-dep-search')).toBeNull();
-    expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
-    button(h.el, '[aria-label="Add dependency: Blocked by"]').click();
-    closePickerWithEscape(await search(h.el, ''));
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    const outside = activeDocument.body.createEl('button');
-    outside.focus();
-    await flushMicrotasks();
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    expect(activeDocument.activeElement).toBe(outside);
-    h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    h.state.set('draggingTaskNode', null);
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/0');
+    const sections = [...h.el.querySelectorAll<HTMLElement>('.abyss-dep-section')];
+    expect(sections.map((section) => section.dataset['dependencyDirection'])).toEqual([
+      'blocked-by',
+      'blocks',
+    ]);
+    expect(sections[0]?.previousElementSibling?.classList.contains('abyss-subtask-section')).toBe(
+      true,
+    );
+    for (const section of sections) {
+      expect(section.querySelectorAll('.abyss-dep-row')).toHaveLength(0);
+      expect(section.querySelector('.abyss-dep-add')?.textContent).toBe('+Add dependency');
+    }
+    expect(h.el.querySelector('.abyss-dep-badge, .abyss-dep-lock')).toBeNull();
 
+    h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    h.state.set('draggingTaskNode', null);
     h.state.set('taskStack', [h.node('Candidate').root]);
-
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-    expect(h.el.querySelector('.abyss-dep-badge-add')).not.toBeNull();
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
   });
 
-  it('temporarily discloses both empty sections only for a center-card drag', async () => {
-    const h = await harness('- [ ] Current\n  - [ ] Child\n- [ ] Candidate\n');
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-
-    h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    h.state.set('draggingTaskNode', null);
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-
-    h.state.set('draggingTaskNode', { source: 'inspector-subtask', task: h.node('Child') });
-    expect(labels(h.el)).toEqual(['Description', 'Sub-tasks', 'Comments']);
-    h.state.set('draggingTaskNode', null);
-  });
-
-  it('latches both directions after observing one relation and keeps them after final removal', async () => {
+  it('keeps both sections and their counters after the final relation is removed', async () => {
     notices();
     const h = await harness('- [ ] Current ⛔ blocker\n- [ ] Blocker 🆔 blocker\n');
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
 
     button(h.el, '.abyss-dep-remove').click();
     await flushMicrotasks(50);
 
     expect(h.el.querySelector('.abyss-dep-row')).toBeNull();
-    expect(labels(h.el)).toEqual(['Description', 'Blocked by', 'Blocks', 'Sub-tasks', 'Comments']);
-    expect(h.el.querySelector('.abyss-dep-badge-add')).toBeNull();
+    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/0');
+  });
+
+  it('folds a section from its header, keeps the fold through refresh, and expands for a new task', async () => {
+    const h = await harness('- [ ] Current ⛔ blocker\n- [ ] Blocker 🆔 blocker\n- [ ] Other\n');
+    const section = (direction: string): HTMLElement =>
+      expectDefined(h.el.querySelector<HTMLElement>(`[data-dependency-direction="${direction}"]`));
+    const toggle = (direction: string): HTMLButtonElement =>
+      button(section(direction), '.abyss-dep-section-toggle');
+    const body = (direction: string): HTMLElement =>
+      expectDefined(section(direction).querySelector<HTMLElement>('.abyss-dep-section-body'));
+    expect(toggle('blocked-by').getAttribute('aria-expanded')).toBe('true');
+    expect(toggle('blocked-by').getAttribute('aria-label')).toBe('Blocked by: 0 of 1 done');
+    expect(body('blocked-by').hidden).toBe(false);
+
+    toggle('blocked-by').click();
+    expect(toggle('blocked-by').getAttribute('aria-expanded')).toBe('false');
+    expect(section('blocked-by').classList.contains('is-collapsed')).toBe(true);
+    expect(body('blocked-by').hidden).toBe(true);
+    expect(body('blocks').hidden).toBe(false);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
+
+    await h.api.execute({
+      type: 'add-dependency',
+      blocker: h.node('Current').target,
+      dependent: h.node('Other').target,
+    });
+    await flushMicrotasks(30);
+    expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/1');
+    expect(body('blocked-by').hidden).toBe(true);
+    expect(body('blocks').hidden).toBe(false);
+
+    toggle('blocked-by').click();
+    expect(body('blocked-by').hidden).toBe(false);
+    toggle('blocks').click();
+    expect(body('blocks').hidden).toBe(true);
+
+    h.state.set('taskStack', [h.node('Other').root]);
+    expect(body('blocks').hidden).toBe(false);
+    expect(toggle('blocks').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('closes the picker opened from a section when that section folds', async () => {
+    const h = await harness('- [ ] Current\n- [ ] Candidate\n');
+    button(h.el, BLOCKS_ADD).click();
+    expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
+    button(h.el, '[data-dependency-direction="blocked-by"] .abyss-dep-section-toggle').click();
+    expect(h.el.querySelector('.abyss-dep-search')).not.toBeNull();
+    button(h.el, '[data-dependency-direction="blocks"] .abyss-dep-section-toggle').click();
+    expect(h.el.querySelector('.abyss-dep-search')).toBeNull();
   });
 
   it.each(['blocked-by', 'blocks'] as const)(
@@ -2750,7 +2612,6 @@ describe('RightPanel dependency inspector', () => {
     async (direction) => {
       const captured = notices();
       const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-      button(h.el, '.abyss-dep-badge-add').click();
       button(h.el, `[data-dependency-direction="${direction}"] .abyss-dep-add`).click();
       expect(h.el.querySelector('[aria-label="Dependency direction"]')).toBeNull();
       const input = await search(h.el, 'Candidate');
@@ -2825,10 +2686,8 @@ describe('RightPanel dependency inspector', () => {
         'io-error': { type: 'io-error', cause: 'repository-error', contentState: 'unknown' },
       };
       vi.spyOn(h.api, 'execute').mockResolvedValue(results[type]);
-      button(h.el, '.abyss-dep-badge-body').click();
+      button(h.el, BLOCKS_ADD).click();
       await search(h.el, 'Candidate');
-      button(h.el, '[data-direction="blocks"]').click();
-      await searchUiCompleted(expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')));
       button(h.el, '[role="option"]').click();
       await flushMicrotasks(20);
       expect(h.el.querySelector('.abyss-dep-search input')).toHaveProperty('value', 'Candidate');
@@ -2844,10 +2703,8 @@ describe('RightPanel dependency inspector', () => {
     const failure = new Error('Unexpected');
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
     vi.spyOn(h.api, 'execute').mockRejectedValue(failure);
-    button(h.el, '.abyss-dep-badge-body').click();
+    button(h.el, BLOCKS_ADD).click();
     await search(h.el, 'Candidate');
-    button(h.el, '[data-direction="blocks"]').click();
-    await searchUiCompleted(expectDefined(h.el.querySelector<HTMLElement>('.abyss-dep-search')));
     button(h.el, '[role="option"]').click();
     await flushMicrotasks(20);
     expect(captured).toHaveLength(1);
@@ -2919,13 +2776,11 @@ describe('continuous dependency entry', () => {
 
   it.each(
     (['blocked-by', 'blocks'] as const).flatMap((direction) =>
-      [false, true].flatMap((modalSurface) =>
-        [false, true].map((scoped) => ({ direction, modalSurface, scoped })),
-      ),
+      [false, true].map((modalSurface) => ({ direction, modalSurface })),
     ),
   )(
-    'continues nested $direction entry with modal=$modalSurface scoped=$scoped',
-    async ({ direction, modalSurface, scoped }) => {
+    'continues nested $direction entry with modal=$modalSurface',
+    async ({ direction, modalSurface }) => {
       const h = await harness(
         '- [ ] Root\n\t- [ ] Nested owner\n\t\t- [ ] Grandchild\n- [ ] Candidate one\n- [ ] Candidate two\n',
         'Nested owner',
@@ -2948,14 +2803,7 @@ describe('continuous dependency entry', () => {
       const el = modalSurface ? button(activeDocument.body, '.abyss-modal-body') : h.el;
       if (!modalSurface) cleanups.push(subscribeInspectorReconciliation(h));
 
-      if (scoped) {
-        button(el, '.abyss-dep-badge-add').click();
-        button(el, `[data-dependency-direction="${direction}"] .abyss-dep-add`).click();
-      } else {
-        button(el, '.abyss-dep-badge-body').click();
-        if (direction === 'blocks') button(el, '[data-direction="blocks"]').click();
-        await searchUiCompleted(expectDefined(el.querySelector<HTMLElement>('.abyss-dep-search')));
-      }
+      button(el, `[data-dependency-direction="${direction}"] .abyss-dep-add`).click();
       const execute = vi.spyOn(h.api, 'execute');
       const input = await search(el, 'First created');
       for (const text of ['First created', 'Second created', 'Candidate one', 'Candidate two']) {
@@ -2968,16 +2816,16 @@ describe('continuous dependency entry', () => {
         expect(input.isConnected).toBe(true);
         expect(
           await execute.mock.results[execute.mock.results.length - 1]?.value,
-          `${modalSurface} ${scoped} ${text}`,
+          `${modalSurface} ${text}`,
         ).toMatchObject({ type: 'ok' });
-        expect(input.value, `${modalSurface} ${scoped} ${text}`).toBe('');
+        expect(input.value, `${modalSurface} ${text}`).toBe('');
         expect(activeDocument.activeElement).toBe(input);
         expect(el.querySelector('.abyss-right-title-view')?.textContent).toBe('Nested owner');
         expect(
           [...el.querySelectorAll('.abyss-dep-search-option[role="option"]')].map(
             (option) => option.querySelector('.abyss-dep-search-title')?.textContent,
           ),
-          `${modalSurface} ${scoped} ${text}`,
+          `${modalSurface} ${text}`,
         ).not.toContain(text);
       }
       expect(h.node('Nested owner').node.subtasks.map((child) => child.title)).toEqual([
@@ -3025,8 +2873,7 @@ describe('bounded dependency search integration', () => {
         throw new Error('No eager nodes');
       });
       const execute = vi.spyOn(h.api, 'execute').mockResolvedValue({ type: 'invalid', issues: [] });
-      button(el, '.abyss-dep-badge-body').click();
-      if (direction === 'blocks') button(el, '[data-direction="blocks"]').click();
+      button(el, direction === 'blocks' ? BLOCKS_ADD : BLOCKED_BY_ADD).click();
       const input = await search(el, 'Candidate');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -3044,8 +2891,7 @@ describe('bounded dependency search integration', () => {
     const h = await harness(
       '- [ ] Current 🆔 current ⛔ previous\n- [ ] Previous 🆔 previous ⛔ distant\n- [ ] Distant 🆔 distant\n',
     );
-    button(h.el, '.abyss-dep-badge-body').click();
-    button(h.el, '[data-direction="blocks"]').click();
+    button(h.el, BLOCKS_ADD).click();
     await search(h.el, 'Distant');
     const option = button(h.el, '[role="option"]');
     expect(option.disabled).toBe(true);
@@ -3054,7 +2900,7 @@ describe('bounded dependency search integration', () => {
 });
 it('ends the owned picker on inspector window migration without disposing shared search', async () => {
   const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-  button(h.el, '.abyss-dep-badge-body').click();
+  button(h.el, BLOCKED_BY_ADD).click();
   await search(h.el, 'Candidate');
   const release = vi.spyOn(h.search, 'release'),
     dispose = vi.spyOn(h.search, 'dispose');
@@ -3068,8 +2914,7 @@ it.each(['blocks', 'blocked-by'] as const)(
   async (direction) => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n- [ ] Other\n');
     const other = h.node('Other').root;
-    button(h.el, '.abyss-dep-badge-body').click();
-    if (direction === 'blocks') button(h.el, '[data-direction="blocks"]').click();
+    button(h.el, direction === 'blocks' ? BLOCKS_ADD : BLOCKED_BY_ADD).click();
     const input = await search(h.el, 'Candidate');
     const held = deferred<void>(),
       resolve = h.search.resolveHits.bind(h.search);
@@ -3089,7 +2934,7 @@ it.each(['blocks', 'blocked-by'] as const)(
 );
 it('retains one lease and cursor through an unchanged synchronous inspector render', async () => {
   const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-  button(h.el, '.abyss-dep-badge-body').click();
+  button(h.el, BLOCKED_BY_ADD).click();
   const input = await search(h.el, 'Candidate');
   const open = vi.spyOn(h.search, 'open'),
     release = vi.spyOn(h.search, 'release'),
@@ -3126,7 +2971,7 @@ it.for(['End', 'Home'])(
     });
     modal.open(h.node('Current').root);
     const el = button(activeDocument.body, '.abyss-modal-body');
-    button(el, '.abyss-dep-badge-body').click();
+    button(el, BLOCKED_BY_ADD).click();
     const input = await search(el, 'Candidate');
     const control = button(el, '.abyss-dep-search-create');
     control.focus();
