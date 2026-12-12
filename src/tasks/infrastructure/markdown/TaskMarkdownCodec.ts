@@ -16,6 +16,7 @@ import {
 } from '../../domain/taskLineSourceModel';
 import type {
   OnCompletion,
+  StampTime,
   TaskPriority,
   TaskStatus,
   TaskStatusRule,
@@ -23,6 +24,7 @@ import type {
 } from '../../domain/types';
 import {
   formatDurationMinutes,
+  formatStamp,
   invalidTaskResult,
   invalidTaskSyntax,
   invalidTaskTarget,
@@ -44,6 +46,7 @@ export type LineEdit =
       readonly type: 'set-status';
       readonly symbol: string;
       readonly today?: string;
+      readonly stampTime?: StampTime;
       readonly addCompletionDate?: boolean;
       readonly semanticTransition?: boolean;
     }
@@ -969,7 +972,11 @@ function writeStatusStamp(
   const marker = stampedKind === 'completion' ? '✅' : '❌';
   return {
     type: 'content',
-    content: replaceOrInsertToken(parsed, stampedKind, `${marker} ${edit.today}`),
+    content: replaceOrInsertToken(
+      parsed,
+      stampedKind,
+      formatStamp(marker, edit.today, edit.stampTime),
+    ),
   };
 }
 

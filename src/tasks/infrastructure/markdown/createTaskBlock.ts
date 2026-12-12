@@ -95,6 +95,7 @@ function applyInitialStatus(
     target: { type: 'task', ref: DRAFT_REF },
     symbol: status.symbol,
     ...(draft.today === undefined ? {} : { stamp: draft.today }),
+    ...(draft.stampTime === undefined ? {} : { stampTime: draft.stampTime }),
     ...(draft.addCompletionDate === undefined
       ? {}
       : { addCompletionDate: draft.addCompletionDate }),

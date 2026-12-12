@@ -133,6 +133,7 @@ class TreeBuilder {
       target,
       symbol: status.symbol,
       stamp: draft.today,
+      ...(draft.stampTime !== undefined && { stampTime: draft.stampTime }),
       addCompletionDate: draft.addCompletionDate ?? false,
     });
   }

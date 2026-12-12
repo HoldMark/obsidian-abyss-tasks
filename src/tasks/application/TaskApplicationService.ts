@@ -1,4 +1,4 @@
-import type { Clock, ClockReading } from '../domain/clock';
+import { stampTimeOf, type Clock, type ClockReading } from '../domain/clock';
 import { cloneTaskSnapshot, taskSnapshotWithStatuses } from '../domain/cloneTaskSnapshot';
 import type {
   TaskCommand,
@@ -42,6 +42,7 @@ import {
 } from '../domain/taskTags';
 import type {
   LocalDate,
+  StampTime,
   SubtaskSnapshot,
   TaskDestination,
   TaskMutationTarget,
@@ -533,6 +534,13 @@ function captureClock(
   clock: Clock | LegacyClock,
 ): ClockReading | { readonly localDate: ClockReading['localDate'] } {
   return 'read' in clock ? clock.read() : { localDate: clock.today() };
+}
+
+/** Lifecycle stamps carry the reading's local wall time; legacy day-only clocks stay date-only. */
+function stampTimeField(
+  reading: ClockReading | { readonly localDate: ClockReading['localDate'] },
+): { readonly stampTime?: StampTime } {
+  return 'atom' in reading ? { stampTime: stampTimeOf(reading) } : {};
 }
 
 type PreparedCreateInitial =
@@ -2392,7 +2400,7 @@ export class TaskApplicationService
         type: 'set-status',
         target,
         symbol: sameConfiguredStatus ? current.statusSymbol : rule.symbol,
-        ...(entersStampedState && { stamp: reading.localDate }),
+        ...(entersStampedState && { stamp: reading.localDate, ...stampTimeField(reading) }),
         ...(rule.type === 'done' && {
           addCompletionDate: settings.taskLifecycle.addCompletionDate,
         }),

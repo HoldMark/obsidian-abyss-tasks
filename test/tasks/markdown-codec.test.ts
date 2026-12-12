@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { parseLinks } from '../../src/markdown/links';
 import { parseTaskLineSourceModel } from '../../src/tasks/domain/taskLineSourceModel';
 import type { TaskRef } from '../../src/tasks/domain/types';
-import { durationMinutes, localDate, localTime } from '../../src/tasks/domain/validation';
+import {
+  durationMinutes,
+  localDate,
+  localTime,
+  stampTime,
+} from '../../src/tasks/domain/validation';
 import { applyTaskCommand } from '../../src/tasks/infrastructure/markdown/applyTaskCommand';
 import {
   TaskMarkdownCodec,
@@ -2386,6 +2391,57 @@ describe('strict status semantic transition', () => {
       type: 'changed',
       content: '- [x] Task ✅ 2026-08-01',
     });
+  });
+});
+
+describe('status stamp time', () => {
+  const time = stampTime('17:43:45');
+  const status = (symbol: string, today?: string) => ({
+    type: 'set-status' as const,
+    symbol,
+    ...(today !== undefined && { today, stampTime: time }),
+  });
+
+  it('writes completion and cancellation with seconds', () => {
+    expect(codec.applyLineEdit('- [ ] Task #a', status('x', '2026-12-12'))).toEqual({
+      type: 'changed',
+      content: '- [x] Task #a ✅ 2026-12-12 17:43:45',
+    });
+    expect(codec.applyLineEdit('- [ ] Task #a', status('-', '2026-12-12'))).toEqual({
+      type: 'changed',
+      content: '- [-] Task #a ❌ 2026-12-12 17:43:45',
+    });
+  });
+
+  it('replaces a timed stamp entirely when completing again', () => {
+    expect(
+      codec.applyLineEdit('- [-] Task ✅ 2026-12-01 08:00', status('x', '2026-12-12')),
+    ).toEqual({
+      type: 'changed',
+      content: '- [x] Task ✅ 2026-12-12 17:43:45',
+    });
+  });
+
+  it('clears a timed stamp when reopening', () => {
+    expect(codec.applyLineEdit('- [x] Task ✅ 2026-12-12 17:43:45', status(' '))).toEqual({
+      type: 'changed',
+      content: '- [ ] Task',
+    });
+  });
+
+  it('keeps an authored minute-precision stamp through an unrelated edit', () => {
+    expect(
+      codec.applyLineEdit('- [x] Task ✅ 2026-12-12 17:43', {
+        type: 'set-priority',
+        priority: 'B',
+      }),
+    ).toEqual({ type: 'changed', content: '- [x] Task ✅ 2026-12-12 17:43 ⏫' });
+  });
+
+  it('stays date-only without a stamp time', () => {
+    expect(
+      codec.applyLineEdit('- [ ] Task', { type: 'set-status', symbol: 'x', today: '2026-12-12' }),
+    ).toEqual({ type: 'changed', content: '- [x] Task ✅ 2026-12-12' });
   });
 });
 

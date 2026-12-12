@@ -1381,6 +1381,43 @@ describe('TaskApplicationService planning commands', () => {
     });
   });
 
+  it('stamps a genuine transition with the atomic reading local time', async () => {
+    const edit = vi.fn<TaskRepository['edit']>().mockResolvedValue({
+      type: 'committed',
+      outcome: { type: 'task', task: snapshot() },
+      changed: true,
+    });
+    const preciseClock = {
+      read: vi.fn(() => clockFrom(Date.parse('2026-07-14T05:04:03Z'), 420).read()),
+    };
+    const application = new TaskApplicationService(
+      queries(),
+      {
+        edit,
+        hierarchy: vi.fn(),
+        editBatch: vi.fn(),
+        createDependencySubtask: vi.fn(),
+        completeRecurrence: vi.fn(),
+        create: vi.fn(),
+        move: vi.fn(),
+      },
+      statuses,
+      preciseClock,
+    );
+
+    await application.execute({ type: 'set-status', target: { type: 'task', ref }, symbol: 'x' });
+
+    expect(preciseClock.read).toHaveBeenCalledOnce();
+    expect(edit).toHaveBeenCalledWith({
+      type: 'set-status',
+      target: { type: 'task', ref },
+      symbol: 'x',
+      stamp: localDate('2026-07-14'),
+      stampTime: '12:04:03',
+      addCompletionDate: true,
+    });
+  });
+
   it('rejects unknown status symbols after one immutable Clock capture', async () => {
     const edit = vi.fn<TaskRepository['edit']>();
     clock.today.mockClear();

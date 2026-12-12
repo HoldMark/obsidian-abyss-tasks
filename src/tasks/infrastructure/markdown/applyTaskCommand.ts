@@ -245,6 +245,7 @@ function basicPlan(command: TaskEditCommand): CommandPlan | undefined {
         symbol: command.symbol,
         ...(command.semanticTransition === true && { semanticTransition: true }),
         ...(command.stamp !== undefined && { today: command.stamp }),
+        ...(command.stampTime !== undefined && { stampTime: command.stampTime }),
         ...(command.addCompletionDate !== undefined && {
           addCompletionDate: command.addCompletionDate,
         }),

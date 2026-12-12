@@ -17,6 +17,7 @@ import type { RebaseEvidence, RootReconciliationBasis } from '../domain/taskReco
 import type {
   CommentRef,
   LocalDate,
+  StampTime,
   SubtaskSnapshot,
   TaskDestination,
   TaskMutationTarget,
@@ -71,6 +72,7 @@ export type TaskEditCommand =
       readonly target: TaskStatusTarget;
       readonly symbol: string;
       readonly stamp?: LocalDate;
+      readonly stampTime?: StampTime;
       readonly addCompletionDate?: boolean;
       readonly semanticTransition?: boolean;
     }
@@ -177,6 +179,7 @@ export interface TaskDraft {
   readonly markdownBody: string;
   readonly initial?: NonNullable<Extract<TaskCommand, { readonly type: 'create' }>['initial']>;
   readonly today?: LocalDate;
+  readonly stampTime?: StampTime;
   readonly addCreatedDate?: boolean;
   readonly addCompletionDate?: boolean;
 }
