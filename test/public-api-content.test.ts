@@ -882,7 +882,8 @@ it('issues late before-descendant handles from the proven current root after ref
 });
 
 it('does not map a committed equal-title insertion to an old occurrence when accepted installation is unavailable', async () => {
-  const h = await setup('- [ ] Same ➕ 2026-08-01\n');
+  // The fixture matches the stamp the harness clock writes, so both lines stay byte-identical.
+  const h = await setup('- [ ] Same ➕ 2026-08-01 12:00:00\n');
   const c = h.client(),
     old = required(ok(await c.tasks.list()).items[0]);
   const p = ok(
@@ -910,7 +911,7 @@ it('does not map a committed equal-title insertion to an old occurrence when acc
   });
   expect(result.receipt?.task?.target).not.toBe(old.target);
   expect(await h.read('a.md')).toBe(
-    '- [ ] Same ➕ 2026-08-01 12:00:00\n- [ ] Same ➕ 2026-08-01\n',
+    '- [ ] Same ➕ 2026-08-01 12:00:00\n- [ ] Same ➕ 2026-08-01 12:00:00\n',
   );
 });
 
