@@ -2435,7 +2435,18 @@ describe('status stamp time', () => {
         type: 'set-priority',
         priority: 'B',
       }),
-    ).toEqual({ type: 'changed', content: '- [x] Task ✅ 2026-12-12 17:43 ⏫' });
+    ).toEqual({ type: 'changed', content: '- [x] Task ⏫ ✅ 2026-12-12 17:43' });
+  });
+
+  it.each([
+    [{ type: 'set-recurrence' as const, value: 'every week' }, '🔁 every week ➕'],
+    [{ type: 'set-time' as const, value: '10:00' }, '⏰ 10:00 ➕'],
+  ])('inserts earlier-ranked metadata before a timed created stamp', (lineEdit, ordered) => {
+    for (const stamp of ['➕ 2026-08-01', '➕ 2026-08-01 12:00', '➕ 2026-08-01 12:00:00']) {
+      const result = codec.applyLineEdit(`- [ ] Task ${stamp} ⏳ 2026-11-11`, lineEdit);
+      expect(result).toMatchObject({ type: 'changed' });
+      expect(result.type === 'changed' && result.content).toContain(`${ordered} ${stamp.slice(2)}`);
+    }
   });
 
   it('stays date-only without a stamp time', () => {

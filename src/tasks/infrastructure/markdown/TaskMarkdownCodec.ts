@@ -342,7 +342,8 @@ function isValidRankedSpan(parsed: ParsedTaskLine, span: SourceSpan, rank: numbe
   if (candidateRank === undefined || candidateRank <= rank) return false;
   const raw = parsed.original.slice(span.from, span.to);
   try {
-    if (DATE_SPAN_KINDS.has(span.kind)) localDate(raw.slice(-10));
+    // Lifecycle stamps may end in ` HH:MM[:SS]`, so the date is the first one in the token.
+    if (DATE_SPAN_KINDS.has(span.kind)) localDate(/\d{4}-\d{2}-\d{2}/u.exec(raw)?.[0] ?? '');
     else if (span.kind === 'time') localTime(raw.slice(-5));
   } catch {
     return false;
