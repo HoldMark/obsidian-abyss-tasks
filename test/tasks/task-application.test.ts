@@ -138,9 +138,12 @@ describe('lifecycle stamp time from an atomic clock', () => {
     outcome: { type: 'task', task: snapshot() },
     changed: true,
   };
-  function precise(repository: Partial<Pick<TaskRepository, 'edit' | 'create'>>) {
+  function precise(
+    repository: Partial<Pick<TaskRepository, 'edit' | 'create' | 'completeRecurrence'>>,
+    taskQueries: TestTaskQueries = queries(),
+  ) {
     return new TaskApplicationService(
-      queries(),
+      taskQueries,
       {
         edit: vi.fn(),
         hierarchy: vi.fn(),
@@ -168,6 +171,21 @@ describe('lifecycle stamp time from an atomic clock', () => {
     });
     expect(create).toHaveBeenCalledWith(
       { filePath: 'tasks.md', insertion: { type: 'append' } },
+      expect.objectContaining({ today: localDate('2026-07-14'), stampTime: '12:04:03' }),
+    );
+  });
+
+  it('passes the stamp time into a recurring completion', async () => {
+    const completeRecurrence = vi.fn<TaskRepository['completeRecurrence']>().mockResolvedValue({
+      type: 'io-error',
+      cause: 'missing-repository',
+      contentState: 'unchanged',
+    });
+    await precise(
+      { completeRecurrence },
+      exactQueries({ ...snapshot(), recurrence: 'every day' }),
+    ).execute({ type: 'set-status', target: { type: 'task', ref }, symbol: 'x' });
+    expect(completeRecurrence).toHaveBeenCalledWith(
       expect.objectContaining({ today: localDate('2026-07-14'), stampTime: '12:04:03' }),
     );
   });

@@ -25,6 +25,11 @@ export function stampTime(value: string): StampTime {
   return value as StampTime;
 }
 
+/** Spread-ready optional stamp time, so callers forward it without another branch. */
+export function stampTimeOption(time: StampTime | undefined): { readonly stampTime?: StampTime } {
+  return time === undefined ? {} : { stampTime: time };
+}
+
 /** One lifecycle stamp token; the time is optional so legacy clocks stay date-only. */
 export function formatStamp(marker: string, date: string, time?: StampTime): string {
   return time === undefined ? `${marker} ${date}` : `${marker} ${date} ${time}`;

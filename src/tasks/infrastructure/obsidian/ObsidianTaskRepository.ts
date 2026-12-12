@@ -94,6 +94,7 @@ import {
   invalidTaskSyntax,
   invalidTaskTarget,
   localDate,
+  stampTimeOption,
 } from '../../domain/validation';
 import {
   dependencySubtaskResolutionRequest,
@@ -535,6 +536,7 @@ function prepareRecurrenceCandidate(input: RecurrenceCandidateInput): PreparedRe
     semanticTransition: request.semanticTransition === true,
     todoSymbol: request.todoSymbol,
     today: request.today,
+    ...stampTimeOption(request.stampTime),
     addCreatedDate: request.addCreatedDate,
     addCompletionDate: request.addCompletionDate,
   });

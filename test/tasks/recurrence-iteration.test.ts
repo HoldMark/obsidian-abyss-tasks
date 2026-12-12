@@ -8,7 +8,7 @@ import {
 } from '../../src/tasks/domain/recurrenceIteration';
 import { isTimeEntryShape } from '../../src/tasks/domain/timeEntry';
 import type { TaskPlanning } from '../../src/tasks/domain/types';
-import { localDate, localTime } from '../../src/tasks/domain/validation';
+import { localDate, localTime, stampTime } from '../../src/tasks/domain/validation';
 import { stripTerminalBlockId } from '../../src/tasks/infrastructure/markdown/TaskBlockEditor';
 import { TaskMarkdownCodec } from '../../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { canonicalStatusCatalog, interleavedRatio } from '../helpers';
@@ -718,5 +718,36 @@ it('keeps accepted quote continuations inside root and nested recurrence ownersh
     type: 'prepared',
     cleanSubtree:
       '   >   >   - [ ] Child 🔁 every day\n   >   >     - head\n> >       tail\n   >   >     - [ ] Deep',
+  });
+});
+
+describe('recurrence stamp time', () => {
+  const base = {
+    rootBlock: '- [ ] Owner 🔁 every day ➕ 2026-07-01 08:00 🛫 2026-08-02',
+    ownerRelativeLine: 0,
+    nextPlanning: { start: localDate('2026-08-09') },
+    dayDelta: 7,
+    doneSymbol: 'x',
+    todoSymbol: ' ',
+    today: localDate('2026-08-01'),
+    stampTime: stampTime('17:43:45'),
+    addCompletionDate: true,
+  };
+
+  it('stamps the completed owner and the fresh copy with seconds', () => {
+    const result = prepareRecurrenceIteration({ ...base, addCreatedDate: true });
+    if (result.type !== 'prepared') throw new Error(result.code);
+    expect(result.completedSubtree).toBe(
+      '- [x] Owner 🔁 every day ➕ 2026-07-01 08:00 🛫 2026-08-02 ✅ 2026-08-01 17:43:45',
+    );
+    expect(result.cleanSubtree).toBe(
+      '- [ ] Owner 🔁 every day ➕ 2026-08-01 17:43:45 🛫 2026-08-09',
+    );
+  });
+
+  it('drops the old timed created stamp when created stamping is off', () => {
+    const result = prepareRecurrenceIteration({ ...base, addCreatedDate: false });
+    if (result.type !== 'prepared') throw new Error(result.code);
+    expect(result.cleanSubtree).toBe('- [ ] Owner 🔁 every day 🛫 2026-08-09');
   });
 });

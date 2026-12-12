@@ -8,6 +8,7 @@ export {
   localDate,
   localTime,
   stampTime,
+  stampTimeOption,
 } from './valueObjects';
 
 type TaskIssueCode =

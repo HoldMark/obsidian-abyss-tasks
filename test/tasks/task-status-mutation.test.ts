@@ -195,7 +195,7 @@ describe('guarded desired-state status', () => {
         },
       });
       expect(await h.read('a.md')).toBe(
-        '- [ ] repeat 🔁 every day ➕ 2026-08-01 📅 2026-08-02\n- [x] repeat 🔁 every day 📅 2026-08-01 ✅ 2026-08-01\n',
+        '- [ ] repeat 🔁 every day ➕ 2026-08-01 12:00:00 📅 2026-08-02\n- [x] repeat 🔁 every day 📅 2026-08-01 ✅ 2026-08-01 12:00:00\n',
       );
     },
   );

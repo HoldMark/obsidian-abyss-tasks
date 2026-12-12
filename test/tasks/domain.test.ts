@@ -10,6 +10,7 @@ import {
   localDate,
   localTime,
   stampTime,
+  stampTimeOption,
   validateTaskChange,
 } from '../../src/tasks/domain/validation';
 import { expectDefined } from './../helpers';
@@ -150,6 +151,12 @@ describe('stamp time', () => {
     expect(stampTime('17:43:45')).toBe('17:43:45');
     for (const bad of ['17:43', '24:00:00', '7:43:45', '17:60:00', '17:43:60'])
       expect(() => stampTime(bad)).toThrow('invalid-stamp-time');
+  });
+
+  it('spreads an optional stamp time without an undefined key', () => {
+    expect(stampTimeOption(undefined)).toEqual({});
+    expect('stampTime' in stampTimeOption(undefined)).toBe(false);
+    expect(stampTimeOption(stampTime('17:43:45'))).toEqual({ stampTime: '17:43:45' });
   });
 
   it('formats with and without time', () => {

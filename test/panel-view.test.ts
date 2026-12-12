@@ -701,8 +701,12 @@ describe('PanelView own task removals', () => {
       });
       await settleRemoval();
       const created = window.moment().format('YYYY-MM-DD');
-      expect(await panel.read()).toBe(
-        `- [ ] First 🔁 every day 🏁 delete ➕ ${created} 📅 2031-02-11\n  - [ ] Child ➕ ${created}\n- [ ] Sentinel 📅 ${created}\n`,
+      const time = String.raw`\d{2}:\d{2}:\d{2}`;
+      expect(await panel.read()).toMatch(
+        new RegExp(
+          String.raw`^- \[ \] First 🔁 every day 🏁 delete ➕ ${created} ${time} 📅 2031-02-11\n  - \[ \] Child ➕ ${created} ${time}\n- \[ \] Sentinel 📅 ${created}\n$`,
+          'u',
+        ),
       );
       expect(result.type).toBe('ok');
       const successor = expectDefined(

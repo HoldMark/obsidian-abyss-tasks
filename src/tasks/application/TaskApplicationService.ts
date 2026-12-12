@@ -2444,6 +2444,7 @@ export class TaskApplicationService
         target,
         doneSymbol: requestedRule.symbol,
         today: reading.localDate,
+        ...stampTimeField(reading),
         todoSymbol: todoRule.symbol,
         addCreatedDate: settings.taskLifecycle.addCreatedDate,
         addCompletionDate: settings.taskLifecycle.addCompletionDate,

@@ -48,7 +48,7 @@ import type {
   TimeEntryRef,
 } from '../../src/tasks/domain/types';
 import { sameTaskNodeRef } from '../../src/tasks/domain/types';
-import { localDate } from '../../src/tasks/domain/validation';
+import { localDate, stampTimeOption } from '../../src/tasks/domain/validation';
 import {
   dependencySubtaskResolutionRequest,
   finishDependencySubtask,
@@ -1088,6 +1088,7 @@ export class InMemoryTaskRepository implements TaskRepository {
       ...(request.semanticTransition === true && { semanticTransition: true }),
       todoSymbol: request.todoSymbol,
       today: request.today,
+      ...stampTimeOption(request.stampTime),
       addCreatedDate: request.addCreatedDate,
       addCompletionDate: request.addCompletionDate,
     });

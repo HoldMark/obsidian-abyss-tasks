@@ -189,6 +189,7 @@ export interface RecurrenceCompletionRequest {
   readonly doneSymbol: string;
   readonly semanticTransition?: boolean;
   readonly today: LocalDate;
+  readonly stampTime?: StampTime;
   readonly todoSymbol: string;
   readonly addCreatedDate: boolean;
   readonly addCompletionDate: boolean;

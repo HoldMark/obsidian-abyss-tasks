@@ -7,8 +7,8 @@ import {
   type TaskLineSourceCarrier,
 } from './taskLineSourceModel';
 import { isTimeEntryShape } from './timeEntry';
-import type { LocalDate, TaskPlanning } from './types';
-import { formatDurationMinutes, localDate, localTime } from './validation';
+import type { LocalDate, StampTime, TaskPlanning } from './types';
+import { formatDurationMinutes, formatStamp, localDate, localTime } from './validation';
 
 export interface RecurrenceIterationInput {
   readonly rootBlock: string;
@@ -19,6 +19,7 @@ export interface RecurrenceIterationInput {
   readonly semanticTransition?: boolean;
   readonly todoSymbol: string;
   readonly today: LocalDate;
+  readonly stampTime?: StampTime;
   readonly addCreatedDate: boolean;
   readonly addCompletionDate: boolean;
 }
@@ -78,6 +79,7 @@ export type RecurrenceTaskLineEdit =
       readonly planning: TaskPlanning;
       readonly todoSymbol: string;
       readonly today: LocalDate;
+      readonly stampTime?: StampTime;
       readonly addCreatedDate: boolean;
     }
   | {
@@ -85,6 +87,7 @@ export type RecurrenceTaskLineEdit =
       readonly dayDelta: number;
       readonly todoSymbol: string;
       readonly today: LocalDate;
+      readonly stampTime?: StampTime;
       readonly addCreatedDate: boolean;
     }
   | {
@@ -92,6 +95,7 @@ export type RecurrenceTaskLineEdit =
       readonly doneSymbol: string;
       readonly semanticTransition?: boolean;
       readonly today: LocalDate;
+      readonly stampTime?: StampTime;
       readonly addCompletionDate: boolean;
     };
 
@@ -529,7 +533,7 @@ function cleanOwnerChanges(
 ): Partial<Record<CarrierKind, string | null>> | undefined {
   if (!validOwnerPlanning(edit.planning)) return undefined;
   return {
-    created: edit.addCreatedDate ? `➕ ${edit.today}` : null,
+    created: edit.addCreatedDate ? formatStamp('➕', edit.today, edit.stampTime) : null,
     start: edit.planning.start != null ? `🛫 ${edit.planning.start}` : null,
     scheduled: edit.planning.scheduled != null ? `⏳ ${edit.planning.scheduled}` : null,
     due: edit.planning.due != null ? `📅 ${edit.planning.due}` : null,
@@ -560,7 +564,7 @@ function descendantChanges(
     return { type: 'invalid', code: 'invalid-descendant-date' };
   }
   const changes: Partial<Record<CarrierKind, string | null>> = {
-    created: edit.addCreatedDate ? `➕ ${edit.today}` : null,
+    created: edit.addCreatedDate ? formatStamp('➕', edit.today, edit.stampTime) : null,
     completion: null,
     cancelled: null,
     'task-id': null,
@@ -596,7 +600,7 @@ function changesForEdit(
       type: 'valid',
       changes: {
         ...((!sameDoneStatus || edit.semanticTransition === true) && {
-          completion: edit.addCompletionDate ? `✅ ${edit.today}` : null,
+          completion: edit.addCompletionDate ? formatStamp('✅', edit.today, edit.stampTime) : null,
         }),
         cancelled: null,
       },
@@ -722,6 +726,7 @@ function completedIterationLines(
     doneSymbol: input.doneSymbol,
     ...(input.semanticTransition === true && { semanticTransition: true }),
     today: input.today,
+    ...(input.stampTime !== undefined && { stampTime: input.stampTime }),
     addCompletionDate: input.addCompletionDate,
   });
   if (completed.type === 'invalid') return completed;
@@ -739,6 +744,7 @@ function cleanLineEdit(
   const common = {
     todoSymbol: input.todoSymbol,
     today: input.today,
+    ...(input.stampTime !== undefined && { stampTime: input.stampTime }),
     addCreatedDate: input.addCreatedDate,
   };
   return taskLine === ownership.fromLine
