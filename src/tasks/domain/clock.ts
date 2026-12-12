@@ -1,6 +1,7 @@
 import { atomDateTime, type AtomDateTime } from './commentTimestamp';
-import type { LocalDate } from './types';
+import type { LocalDate, StampTime } from './types';
 import { localDate } from './validation';
+import { stampTime } from './valueObjects';
 
 export interface ClockReading {
   readonly localDate: LocalDate;
@@ -65,6 +66,11 @@ function reading(epochMs: number, offsetMinutes: number): ClockReading {
     offsetMinutes,
     atom: atomDateTime(atom),
   };
+}
+
+/** `atom` is `YYYY-MM-DDTHH:MM:SS±HH:MM` in the reading's own offset. */
+export function stampTimeOf(reading: ClockReading): StampTime {
+  return stampTime(reading.atom.slice(11, 19));
 }
 
 export function clockFrom(epochMs: number, offsetMinutes: number): Clock {

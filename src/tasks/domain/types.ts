@@ -8,9 +8,12 @@ import type { TimeEntrySnapshot } from './timeTracking';
 
 declare const localDateBrand: unique symbol;
 declare const localTimeBrand: unique symbol;
+declare const stampTimeBrand: unique symbol;
 declare const durationBrand: unique symbol;
 export type LocalDate = string & { readonly [localDateBrand]: true };
 export type LocalTime = string & { readonly [localTimeBrand]: true };
+/** Seconds-precision wall time written into lifecycle stamps (`HH:MM:SS`). */
+export type StampTime = string & { readonly [stampTimeBrand]: true };
 export type DurationMinutes = number & { readonly [durationBrand]: true };
 
 export interface TaskStatusRule {

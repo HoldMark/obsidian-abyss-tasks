@@ -1,4 +1,4 @@
-import type { DurationMinutes, LocalDate, LocalTime } from './types';
+import type { DurationMinutes, LocalDate, LocalTime, StampTime } from './types';
 
 export function localDate(value: string): LocalDate {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
@@ -18,6 +18,16 @@ export function localDate(value: string): LocalDate {
 export function localTime(value: string): LocalTime {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/u.test(value)) throw new Error('invalid-time');
   return value as LocalTime;
+}
+
+export function stampTime(value: string): StampTime {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u.test(value)) throw new Error('invalid-stamp-time');
+  return value as StampTime;
+}
+
+/** One lifecycle stamp token; the time is optional so legacy clocks stay date-only. */
+export function formatStamp(marker: string, date: string, time?: StampTime): string {
+  return time === undefined ? `${marker} ${date}` : `${marker} ${date} ${time}`;
 }
 
 export function durationMinutes(value: number): DurationMinutes {

@@ -6,8 +6,10 @@ import { daysBetweenLocalDates, shiftLocalDate } from '../../src/tasks/domain/lo
 import { sameTaskNodeRef, type TaskNodeRef } from '../../src/tasks/domain/types';
 import {
   durationMinutes,
+  formatStamp,
   localDate,
   localTime,
+  stampTime,
   validateTaskChange,
 } from '../../src/tasks/domain/validation';
 import { expectDefined } from './../helpers';
@@ -140,5 +142,18 @@ describe('StatusCatalog', () => {
     expectDefined(input[0]).symbol = '!';
 
     expect(detachedCatalog.all()[0]?.symbol).toBe(' ');
+  });
+});
+
+describe('stamp time', () => {
+  it('accepts only HH:MM:SS', () => {
+    expect(stampTime('17:43:45')).toBe('17:43:45');
+    for (const bad of ['17:43', '24:00:00', '7:43:45', '17:60:00', '17:43:60'])
+      expect(() => stampTime(bad)).toThrow('invalid-stamp-time');
+  });
+
+  it('formats with and without time', () => {
+    expect(formatStamp('➕', '2026-12-12')).toBe('➕ 2026-12-12');
+    expect(formatStamp('✅', '2026-12-12', stampTime('17:43:45'))).toBe('✅ 2026-12-12 17:43:45');
   });
 });

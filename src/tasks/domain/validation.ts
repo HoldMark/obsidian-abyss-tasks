@@ -1,7 +1,14 @@
 import { parseRecurrenceRule, type RecurrenceIssueCode } from './recurrence';
 import { durationMinutes, localDate, localTime } from './valueObjects';
 
-export { durationMinutes, formatDurationMinutes, localDate, localTime } from './valueObjects';
+export {
+  durationMinutes,
+  formatDurationMinutes,
+  formatStamp,
+  localDate,
+  localTime,
+  stampTime,
+} from './valueObjects';
 
 type TaskIssueCode =
   | 'invalid-title'

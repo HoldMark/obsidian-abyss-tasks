@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { clockFrom, systemClock } from '../../src/tasks/domain/clock';
+import { clockFrom, stampTimeOf, systemClock } from '../../src/tasks/domain/clock';
 
 describe('Clock', () => {
   it.each([
@@ -32,5 +32,13 @@ describe('Clock', () => {
     expect(() => clockFrom(Date.parse('2026-08-11T09:32:10Z'), offset).read()).toThrow(
       'invalid-offset',
     );
+  });
+
+  it.each([
+    [0, '09:32:10'],
+    [420, '16:32:10'],
+    [-300, '04:32:10'],
+  ] as const)('derives the stamp time at offset %s from the same reading', (offset, time) => {
+    expect(stampTimeOf(clockFrom(Date.parse('2026-08-11T09:32:10Z'), offset).read())).toBe(time);
   });
 });
