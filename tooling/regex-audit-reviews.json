@@ -299,9 +299,9 @@
   {
     "finding": {
       "file": "src/tasks/domain/taskLineSourceModel.ts",
-      "line": 109,
+      "line": 119,
       "column": 34,
-      "endLine": 109,
+      "endLine": 119,
       "endColumn": 77,
       "ruleId": "regexp/no-super-linear-backtracking",
       "messageId": "trade",
@@ -309,7 +309,7 @@
       "raw": "const DEPENDS_ON_RE = new RegExp(`⛔\\\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\\\s)`, 'uy');",
       "unproven": false
     },
-    "sourceHash": "68dfadab059d59f78670b4f2b29af9ba549c7dd37e97a3569544dbe2d22c9d6e",
+    "sourceHash": "dc9a54bd3ba00eb5d506a6eda0cf0f802333ff2c699f5142917c4d5a555f544f",
     "guards": {
       "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
       "src/tasks/domain/taskLineAtomicRanges.ts": "2c1b42c281344db4c06d004cbcd5f5f65aa43aae27b09e86d88018b12735b41c",
@@ -334,7 +334,7 @@
       }
     },
     "disposition": "context-protected",
-    "reason": "This exact constructed dependency regex retains sticky uy flags and is entered at an explicitly discovered carrier marker with lastIndex set by the source-model caller. Task IDs exclude whitespace and commas. The reported exchangeable ASCII spaces themselves satisfy the final (?=$|\\s) assertion: when a downstream clause rejects, backing off at the first exchanged whitespace allows the outer repetition to stop and accept that boundary, instead of enumerating every partition against a mandatory rejecting suffix. Seven actual-public-parser families (4000/16000, killable four-second children) completed, including bare/spaced invalid suffixes, malformed comma chains and valid clauses; direct tests bind dependsOn, exact carrier end and unchanged authored spans. This caller-specific analysis is distinct from an unsupported/timeout result; finite CPU probes do not establish a universal whole-parser complexity bound. The killable public probe independently fingerprints its actual bounded process owner. The statistics projection uses the same candidate scanner with the same marker positions. Skipping the terminal block-ID scan on lines without a caret preserves the input bounds.",
+    "reason": "This exact constructed dependency regex retains sticky uy flags and is entered at an explicitly discovered carrier marker with lastIndex set by the source-model caller. Task IDs exclude whitespace and commas. The reported exchangeable ASCII spaces themselves satisfy the final (?=$|\\s) assertion: when a downstream clause rejects, backing off at the first exchanged whitespace allows the outer repetition to stop and accept that boundary, instead of enumerating every partition against a mandatory rejecting suffix. Seven actual-public-parser families (4000/16000, killable four-second children) completed, including bare/spaced invalid suffixes, malformed comma chains and valid clauses; direct tests bind dependsOn, exact carrier end and unchanged authored spans. This caller-specific analysis is distinct from an unsupported/timeout result; finite CPU probes do not establish a universal whole-parser complexity bound. The killable public probe independently fingerprints its actual bounded process owner. The statistics projection uses the same candidate scanner with the same marker positions. Skipping the terminal block-ID scan on lines without a caret preserves the input bounds. Lifecycle stamp patterns gained an optional bounded time suffix; candidate scanning and marker positions are unchanged.",
     "tests": {
       "accepting": [
         "test/regex-audit.test.ts > accepts dependency carriers at whitespace and retains the exact authored suffix"
@@ -363,7 +363,7 @@
     "sourceHash": "f56d9e6c08771b5012d8a62daf2795ace394c18d4da3dcf2af44ca649a5e6faf",
     "guards": {
       "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
-      "src/tasks/domain/taskLineSourceModel.ts": "68dfadab059d59f78670b4f2b29af9ba549c7dd37e97a3569544dbe2d22c9d6e",
+      "src/tasks/domain/taskLineSourceModel.ts": "dc9a54bd3ba00eb5d506a6eda0cf0f802333ff2c699f5142917c4d5a555f544f",
       "src/markdown/links.ts": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },

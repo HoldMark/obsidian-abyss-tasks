@@ -86,16 +86,26 @@ const TASK_TAG_ADJACENT = String.raw`[\u200D\p{L}\p{M}\p{N}\p{Pc}\p{Extended_Pic
 const TAG_RE = new RegExp(String.raw`#${TASK_TAG_BODY}(?!${TASK_TAG_ADJACENT})`, 'gu');
 const TASK_TAG_ADJACENT_RE = new RegExp(`^${TASK_TAG_ADJACENT}$`, 'u');
 const PRIORITY_RE = /[🔺⏫🔼🔽⏬]/gu;
+// Lifecycle stamps (➕ ✅ ❌) may carry ` HH:MM[:SS]`: it belongs to the token, not the value.
 const DATE_PATTERNS: ReadonlyArray<{
   kind: 'created' | 'start' | 'scheduled' | 'due' | 'completion' | 'cancelled';
   regex: RegExp;
 }> = [
-  { kind: 'created', regex: /➕\s*(\d{4}-\d{2}-\d{2})/gu },
+  {
+    kind: 'created',
+    regex: /➕\s*(\d{4}-\d{2}-\d{2})(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:]))?/gu,
+  },
   { kind: 'start', regex: /🛫\s*(\d{4}-\d{2}-\d{2})/gu },
   { kind: 'scheduled', regex: /⏳\s*(\d{4}-\d{2}-\d{2})/gu },
   { kind: 'due', regex: /📅\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'completion', regex: /✅\s*(\d{4}-\d{2}-\d{2})/gu },
-  { kind: 'cancelled', regex: /❌\s*(\d{4}-\d{2}-\d{2})/gu },
+  {
+    kind: 'completion',
+    regex: /✅\s*(\d{4}-\d{2}-\d{2})(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:]))?/gu,
+  },
+  {
+    kind: 'cancelled',
+    regex: /❌\s*(\d{4}-\d{2}-\d{2})(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:]))?/gu,
+  },
 ];
 const TIME_RE = /⏰\s*(\d{1,2}:\d{2})/gu;
 const DURATION_RE = /⏱️\s*(?:(\d{1,2}):([0-5]\d)(?=\s|$)|(?:(\d+)h)?(?:(\d+)m)?)/gu;
