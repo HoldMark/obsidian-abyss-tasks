@@ -38,10 +38,26 @@ const localGitVariables = execFileSync('git', ['rev-parse', '--local-env-vars'],
 })
   .trim()
   .split('\n');
+// A real Git hook running this suite prepends its helper directory to PATH; fixtures add it
+// themselves, so the baseline must not already contain it.
+const gitHelperDirectory = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
 const cleanEnvironment = Object.fromEntries(
-  Object.entries(process.env).filter(
-    ([name]) => !localGitVariables.includes(name) && !/^(?:GITHUB_|GH_)/u.test(name),
-  ),
+  Object.entries(process.env)
+    .filter(
+      ([name]) =>
+        !localGitVariables.includes(name) &&
+        name !== 'GIT_EXEC_PATH' &&
+        !/^(?:GITHUB_|GH_)/u.test(name),
+    )
+    .map(([name, value]) => [
+      name,
+      name === 'PATH'
+        ? value
+            ?.split(path.delimiter)
+            .filter((entry) => entry !== gitHelperDirectory)
+            .join(path.delimiter)
+        : value,
+    ]),
 );
 const manifest = {
   id: 'fixture',
