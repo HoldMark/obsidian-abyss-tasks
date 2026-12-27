@@ -64,6 +64,79 @@ describe.each(['defensive', 'synchronous', 'cooperative'] as const)(
       return step.value;
     }
 
+    function related(id: string, relatedTo: readonly string[], dependencyId: string | null = id) {
+      return task({
+        title: id,
+        ...(dependencyId === null ? {} : { dependencyId }),
+        relatedTo,
+        source: { filePath: `${id}.md` },
+      });
+    }
+
+    function relatedTitles(g: ReturnType<typeof graph>, node: TaskSnapshot): readonly string[] {
+      return g
+        .related(target(node))
+        .related.map((row) =>
+          row.type === 'resolved' ? row.task.node.title : `${row.type}:${row.dependencyId}`,
+        );
+    }
+
+    it('projects related links symmetrically when both lines declare them', () => {
+      const a = related('a', ['b']);
+      const b = related('b', ['a']);
+      const g = graph([a, b]);
+      expect(relatedTitles(g, a)).toEqual(['b']);
+      expect(relatedTitles(g, b)).toEqual(['a']);
+    });
+
+    it('shows a one-sided related link on both tasks', () => {
+      const a = related('a', ['b']);
+      const b = related('b', []);
+      const g = graph([a, b]);
+      expect(relatedTitles(g, b)).toEqual(['a']);
+      expect(relatedTitles(g, a)).toEqual(['b']);
+    });
+
+    it('keeps missing and ambiguous related ids as their own rows, in declaration order', () => {
+      const a = related('a', ['gone', 'dup']);
+      const x = related('x', [], 'dup');
+      const y = related('y', [], 'dup');
+      const g = graph([a, x, y]);
+      expect(relatedTitles(g, a)).toEqual(['unavailable:gone', 'ambiguous:dup']);
+    });
+
+    it('rejects self, duplicate, ambiguous and stale related pairs and allows a fresh pair', () => {
+      const a = related('a', ['b']);
+      const b = related('b', []);
+      const c = related('c', [], null);
+      const d1 = related('d1', [], 'dup');
+      const d2 = related('d2', [], 'dup');
+      const g = graph([a, b, c, d1, d2]);
+      expect(g.relatedEligibility(target(a), target(a))).toEqual({
+        type: 'rejected',
+        reason: 'self',
+      });
+      expect(g.relatedEligibility(target(b), target(a))).toEqual({
+        type: 'rejected',
+        reason: 'duplicate',
+      });
+      expect(g.relatedEligibility(target(a), target(d1))).toEqual({
+        type: 'rejected',
+        reason: 'ambiguous',
+      });
+      expect(g.relatedEligibility(target(a), target(c))).toEqual({ type: 'allowed' });
+      const stale = { type: 'task' as const, ref: { ...c.ref, revision: 'other' } };
+      expect(g.relatedEligibility(target(a), stale)).toEqual({ type: 'rejected', reason: 'stale' });
+    });
+
+    it('keeps related links out of blocker projections', () => {
+      const a = related('a', ['b']);
+      const b = related('b', []);
+      const g = graph([a, b]);
+      expect(g.dependencies(target(a))).toMatchObject({ blockedBy: [], blocks: [] });
+      expect(g.dependencies(target(b))).toMatchObject({ blockedBy: [], blocks: [] });
+    });
+
     it('same structural address with multiple revisions preserves standalone exact behavior', () => {
       const blocker = root('blocker');
       const original = task({

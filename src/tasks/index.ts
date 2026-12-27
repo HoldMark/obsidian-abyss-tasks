@@ -57,10 +57,14 @@ export {
 } from './domain/taskCommandTargets';
 export type {
   DependencyDirection,
+  RelatedEdge,
   TaskDependencyEligibility,
   TaskDependencyProjection,
   TaskDependencyRelation,
   TaskNodeSnapshot,
+  TaskRelatedEligibility,
+  TaskRelatedProjection,
+  TaskRelatedRelation,
 } from './domain/taskDependencies';
 export {
   sameTaskTreeExceptDependencies,

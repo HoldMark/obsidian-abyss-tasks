@@ -4,6 +4,8 @@ import type {
   TaskDependencyEligibility,
   TaskDependencyProjection,
   TaskNodeSnapshot,
+  TaskRelatedEligibility,
+  TaskRelatedProjection,
 } from '../domain/taskDependencies';
 import type {
   TaskCreateContextPreview,
@@ -101,7 +103,8 @@ export type TaskArchiveSession =
 export interface TaskSearchEligibilityRequest {
   readonly expectedGeneration: number;
   readonly current: TaskNodeRef;
-  readonly direction: DependencyDirection;
+  /** `related` checks the symmetric related link instead of a blocking edge. */
+  readonly direction: DependencyDirection | 'related';
   readonly addresses: readonly TaskSearchAddress[];
 }
 
@@ -109,7 +112,7 @@ export interface TaskSearchEligibilityBatch {
   readonly generation: number;
   readonly items: ReadonlyArray<{
     readonly address: TaskSearchAddress;
-    readonly eligibility: TaskDependencyEligibility;
+    readonly eligibility: TaskDependencyEligibility | TaskRelatedEligibility;
   }>;
 }
 
@@ -122,6 +125,9 @@ export interface TaskDependencyQueryApi {
   prepareDependencies(expectedGeneration: number, signal: AbortSignal): Promise<void>;
   listNodes(query?: TaskQuery): readonly TaskNodeSnapshot[];
   dependencies(target: TaskNodeRef): TaskDependencyProjection;
+  /** Direct related links in both directions; detached and frozen. */
+  related(target: TaskNodeRef): TaskRelatedProjection;
+  relatedEligibility(a: TaskNodeRef, b: TaskNodeRef): TaskRelatedEligibility;
   /** Detached predecessor identities. A missing or ambiguous ID occupies one undefined slot. */
   dependencyLinks(target: TaskNodeRef): {
     readonly blockedBy: ReadonlyArray<TaskNodeRef | undefined>;

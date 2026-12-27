@@ -315,6 +315,8 @@ export function taskQueryApi(overrides: Partial<TestTaskQueries> = {}): TestTask
       activeBlocksCount: 0,
     }),
     dependencyEligibility: () => ({ type: 'allowed' }),
+    related: () => ({ related: [] }),
+    relatedEligibility: () => ({ type: 'allowed' }),
     list: () => [],
     forCalendarProjection: () => ({ materialized: [], recurringSources: [] }),
     resolve: (ref) => ({ type: 'not-found', ref: { ...ref } }),

@@ -51,6 +51,8 @@ import {
   type TaskDependencyGraph,
   type TaskDependencyProjection,
   type TaskNodeSnapshot,
+  type TaskRelatedEligibility,
+  type TaskRelatedProjection,
 } from '../domain/taskDependencies';
 import { mayContainTaskLine } from '../domain/taskLineSourceModel';
 import type { TaskOccurrenceAddress, TaskOccurrenceWitness } from '../domain/taskOccurrence';
@@ -2246,10 +2248,10 @@ export class TaskIndex
     return enumerateTaskNodes(roots, this.statusForSymbol_abyssPrivate);
   }
 
-  dependencies(target: TaskNodeRef): TaskDependencyProjection {
-    const projection = this.currentDependencyGraph_abyssPrivate().dependencies(target);
+  /** Detach neighbors from canonical roots, cloning each root at most once per read. */
+  private neighborDetacher_abyssPrivate(): (task: TaskNodeSnapshot) => TaskNodeSnapshot {
     const roots = new Map<TaskSnapshot, TaskSnapshot>();
-    const detach = (task: TaskNodeSnapshot): TaskNodeSnapshot => {
+    return (task) => {
       let root = roots.get(task.root);
       if (root === undefined) {
         root = taskSnapshotWithStatuses(task.root, this.statusForSymbol_abyssPrivate);
@@ -2262,6 +2264,27 @@ export class TaskIndex
         childLines: task.path.map((child) => child.ref.relativeLine),
       });
     };
+  }
+
+  related(target: TaskNodeRef): TaskRelatedProjection {
+    const projection = this.currentDependencyGraph_abyssPrivate().related(target);
+    const detach = this.neighborDetacher_abyssPrivate();
+    return freezeDetached({
+      related: projection.related.map((row) => {
+        if (row.type === 'resolved') return { ...row, task: detach(row.task) };
+        if (row.type === 'ambiguous') return { ...row, candidates: row.candidates.map(detach) };
+        return { ...row };
+      }),
+    });
+  }
+
+  relatedEligibility(a: TaskNodeRef, b: TaskNodeRef): TaskRelatedEligibility {
+    return this.currentDependencyGraph_abyssPrivate().relatedEligibility(a, b);
+  }
+
+  dependencies(target: TaskNodeRef): TaskDependencyProjection {
+    const projection = this.currentDependencyGraph_abyssPrivate().dependencies(target);
+    const detach = this.neighborDetacher_abyssPrivate();
     return freezeDetached({
       ...projection,
       blockedBy: projection.blockedBy.map((row) => {
@@ -2293,15 +2316,27 @@ export class TaskIndex
       const root = this.currentSearchRoot_abyssPrivate(address);
       if (root === undefined) throw new TaskSearchError('stale', 'Task changed');
       const candidate = nodeAtSearchAddress(root, address).target;
-      const eligibility =
-        request.direction === 'blocks'
-          ? this.dependencyEligibility(request.current, candidate)
-          : this.dependencyEligibility(candidate, request.current);
+      const eligibility = this.searchCandidateEligibility_abyssPrivate(
+        request.direction,
+        request.current,
+        candidate,
+      );
       items.push({ address: { ...address, childLines: [...address.childLines] }, eligibility });
       await this.yieldDependencies_abyssPrivate(signal);
     }
     this.checkSearchGeneration_abyssPrivate(request.expectedGeneration, signal);
     return { generation: request.expectedGeneration, items };
+  }
+
+  private searchCandidateEligibility_abyssPrivate(
+    direction: TaskSearchEligibilityRequest['direction'],
+    current: TaskNodeRef,
+    candidate: TaskNodeRef,
+  ): TaskSearchEligibilityBatch['items'][number]['eligibility'] {
+    if (direction === 'related') return this.relatedEligibility(current, candidate);
+    return direction === 'blocks'
+      ? this.dependencyEligibility(current, candidate)
+      : this.dependencyEligibility(candidate, current);
   }
 
   private checkSearchCurrent_abyssPrivate(current: TaskNodeRef): void {

@@ -66,9 +66,45 @@ export type TaskDependencyEligibility =
         'self' | 'duplicate' | 'inverse' | 'cycle' | 'stale' | 'ambiguous' | 'unavailable';
     };
 
+/** A symmetric, non-blocking link declared by `🧷` on either task. */
+export type TaskRelatedRelation =
+  | {
+      readonly type: 'resolved';
+      readonly dependencyId: string;
+      readonly task: TaskNodeSnapshot;
+    }
+  | {
+      readonly type: 'ambiguous';
+      readonly dependencyId: string;
+      readonly candidates: readonly TaskNodeSnapshot[];
+    }
+  | {
+      readonly type: 'unavailable';
+      readonly dependencyId: string;
+      readonly reason: 'missing';
+    };
+
+export interface TaskRelatedProjection {
+  readonly related: readonly TaskRelatedRelation[];
+}
+
+export type TaskRelatedEligibility =
+  | { readonly type: 'allowed' }
+  | {
+      readonly type: 'rejected';
+      readonly reason: 'self' | 'duplicate' | 'stale' | 'ambiguous' | 'unavailable';
+    };
+
+export interface RelatedEdge {
+  readonly a: TaskNodeRef;
+  readonly b: TaskNodeRef;
+}
+
 export interface TaskDependencyGraph {
   dependencies(target: TaskNodeRef): TaskDependencyProjection;
   eligibility(blocker: TaskNodeRef, dependent: TaskNodeRef): TaskDependencyEligibility;
+  related(target: TaskNodeRef): TaskRelatedProjection;
+  relatedEligibility(a: TaskNodeRef, b: TaskNodeRef): TaskRelatedEligibility;
 }
 
 function freeze<T>(value: T): T {
@@ -247,6 +283,8 @@ interface DependencyIndexes {
   byId: Map<string, TaskNodeSnapshot[]>;
   prerequisites: Map<TaskNodeSnapshot, TaskNodeSnapshot[]>;
   dependents: Map<TaskNodeSnapshot, TaskNodeSnapshot[]>;
+  /** Nodes whose own `🧷` list names this node's unique ID. */
+  relatedIncoming: Map<TaskNodeSnapshot, TaskNodeSnapshot[]>;
 }
 
 function* dependencyIndexes(
@@ -272,7 +310,91 @@ function* dependencyIndexes(
     yield;
   }
   yield* dependencyEdges(nodes, { byId, prerequisites, dependents }, without);
-  return { byRevision, addresses, byId, prerequisites, dependents };
+  const relatedIncoming = new Map<TaskNodeSnapshot, TaskNodeSnapshot[]>();
+  yield* relatedEdges(nodes, byId, relatedIncoming);
+  return { byRevision, addresses, byId, prerequisites, dependents, relatedIncoming };
+}
+
+function* relatedEdges(
+  nodes: readonly TaskNodeSnapshot[],
+  byId: ReadonlyMap<string, readonly TaskNodeSnapshot[]>,
+  incoming: Map<TaskNodeSnapshot, TaskNodeSnapshot[]>,
+): Generator<void> {
+  for (const source of nodes) {
+    for (const id of new Set(source.node.relatedTo)) {
+      const candidates = byId.get(id) ?? [];
+      const peer = candidates[0];
+      if (candidates.length === 1 && peer !== undefined && peer !== source) {
+        const list = incoming.get(peer) ?? [];
+        list.push(source);
+        incoming.set(peer, list);
+      }
+      yield;
+    }
+  }
+}
+
+function declaredRelatedRow(
+  dependencyId: string,
+  candidates: readonly TaskNodeSnapshot[],
+): TaskRelatedRelation {
+  const peer = candidates[0];
+  if (peer === undefined) return { type: 'unavailable', dependencyId, reason: 'missing' };
+  return candidates.length > 1
+    ? { type: 'ambiguous', dependencyId, candidates }
+    : { type: 'resolved', dependencyId, task: peer };
+}
+
+function relatedProjection(
+  { byRevision, byId, relatedIncoming }: DependencyIndexes,
+  target: TaskNodeRef,
+): TaskRelatedProjection {
+  const node = exact(byRevision, target);
+  if (node === undefined) return { related: [] };
+  const seen = new Set<TaskNodeSnapshot>();
+  const related: TaskRelatedRelation[] = [];
+  for (const dependencyId of new Set(node.node.relatedTo)) {
+    const candidates = (byId.get(dependencyId) ?? []).filter((candidate) => candidate !== node);
+    const row = declaredRelatedRow(dependencyId, candidates);
+    if (row.type === 'resolved') {
+      if (seen.has(row.task)) continue;
+      seen.add(row.task);
+    }
+    related.push(row);
+  }
+  for (const source of relatedIncoming.get(node) ?? []) {
+    if (seen.has(source)) continue;
+    seen.add(source);
+    related.push({ type: 'resolved', dependencyId: source.node.dependencyId ?? '', task: source });
+  }
+  return { related };
+}
+
+function declaresRelated(source: TaskNodeSnapshot, peer: TaskNodeSnapshot): boolean {
+  const id = peer.node.dependencyId;
+  return id !== undefined && source.node.relatedTo.includes(id);
+}
+
+function relatedEligibility(
+  { byRevision, addresses, byId }: DependencyIndexes,
+  aRef: TaskNodeRef,
+  bRef: TaskNodeRef,
+): TaskRelatedEligibility {
+  const a = exact(byRevision, aRef);
+  const b = exact(byRevision, bRef);
+  if (a === undefined || b === undefined) {
+    const absent = [aRef, bRef].some((ref) => !addresses.has(address(ref)));
+    return { type: 'rejected', reason: absent ? 'unavailable' : 'stale' };
+  }
+  if (a === b) return { type: 'rejected', reason: 'self' };
+  const ambiguous = [a, b].some(({ node }) => {
+    const id = node.dependencyId;
+    return id !== undefined && (byId.get(id)?.length ?? 0) > 1;
+  });
+  if (ambiguous) return { type: 'rejected', reason: 'ambiguous' };
+  if (declaresRelated(a, b) || declaresRelated(b, a))
+    return { type: 'rejected', reason: 'duplicate' };
+  return { type: 'allowed' };
 }
 
 function includesDependencyEdge(
@@ -342,10 +464,8 @@ export function* assembleTaskDependencyGraphSteps(
   statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): Generator<void, TaskDependencyGraph> {
-  const { byRevision, addresses, byId, prerequisites, dependents } = yield* dependencyIndexes(
-    input,
-    without,
-  );
+  const indexes = yield* dependencyIndexes(input, without);
+  const { byRevision, addresses, byId, prerequisites, dependents } = indexes;
   // No final traversal: the closure retains only the query indexes.
   return {
     dependencies(target: TaskNodeRef): TaskDependencyProjection {
@@ -387,6 +507,8 @@ export function* assembleTaskDependencyGraphSteps(
       if (blocker === dependent) return { type: 'rejected', reason: 'self' };
       return pairEligibility(byId, prerequisites, blocker, dependent);
     },
+    related: (target) => relatedProjection(indexes, target),
+    relatedEligibility: (a, b) => relatedEligibility(indexes, a, b),
   };
 }
 
@@ -406,5 +528,7 @@ export function buildTaskDependencyGraph(
   return {
     dependencies: (target) => freeze(graph.dependencies(target)),
     eligibility: (blocker, dependent) => graph.eligibility(blocker, dependent),
+    related: (target) => freeze(graph.related(target)),
+    relatedEligibility: (a, b) => graph.relatedEligibility(a, b),
   };
 }

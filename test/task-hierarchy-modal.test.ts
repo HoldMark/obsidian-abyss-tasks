@@ -47,6 +47,8 @@ async function opened() {
     forCalendarProjection: h.index.forCalendarProjection.bind(h.index),
     dependencies: h.index.dependencies.bind(h.index),
     dependencyEligibility: h.index.dependencyEligibility.bind(h.index),
+    related: h.index.related.bind(h.index),
+    relatedEligibility: h.index.relatedEligibility.bind(h.index),
     subscribe: (listener) => {
       listeners.add(listener);
       const off = h.index.subscribe(listener);

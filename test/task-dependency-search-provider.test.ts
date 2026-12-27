@@ -69,6 +69,58 @@ describe('compact dependency eligibility', () => {
     expect(detach).not.toHaveBeenCalled();
   });
 
+  it('checks related candidates against the symmetric related links', async () => {
+    const h = await harness({
+      'current.md': '- [ ] Current 🆔 current',
+      'other.md': '- [ ] Linked 🆔 linked 🧷 current\n- [ ] Fresh',
+    });
+    const eligibility = async (query: string) => {
+      const cursor = await h.search.open({ kind: 'nodes', query }, h.signal);
+      const { hits } = await h.search.read(cursor, 0, 30, h.signal);
+      const result = await h.index.searchEligibility(
+        {
+          expectedGeneration: cursor.generation,
+          current: h.current.target,
+          direction: 'related',
+          addresses: [expectDefined(hits[0]).address],
+        },
+        h.signal,
+      );
+      return expectDefined(result.items[0]).eligibility;
+    };
+    const byTitle = new Map([
+      ['Current', await eligibility('current')],
+      ['Linked', await eligibility('linked')],
+      ['Fresh', await eligibility('fresh')],
+    ]);
+    expect(byTitle.get('Current')).toEqual({ type: 'rejected', reason: 'self' });
+    expect(byTitle.get('Linked')).toEqual({ type: 'rejected', reason: 'duplicate' });
+    expect(byTitle.get('Fresh')).toEqual({ type: 'allowed' });
+  });
+
+  it('reads related links on both tasks without listing every node', async () => {
+    const h = await harness({
+      'current.md': '- [ ] Current 🆔 current',
+      'other.md': '- [ ] Linked 🆔 linked 🧷 current',
+    });
+    const linked = expectDefined(h.index.listNodes().find((n) => n.node.title === 'Linked'));
+    vi.spyOn(h.index, 'listNodes').mockImplementation(() => {
+      throw new Error('full nodes');
+    });
+    const fromCurrent = h.index.related(h.current.target);
+    expect(Object.isFrozen(fromCurrent)).toBe(true);
+    expect(
+      fromCurrent.related.map((row) => row.type === 'resolved' && row.task.node.title),
+    ).toEqual(['Linked']);
+    expect(h.index.related(linked.target).related).toMatchObject([
+      { type: 'resolved', dependencyId: 'current' },
+    ]);
+    expect(h.index.relatedEligibility(h.current.target, linked.target)).toEqual({
+      type: 'rejected',
+      reason: 'duplicate',
+    });
+  });
+
   it('rejects oversize, foreign handles, obsolete current refs and global generations', async () => {
     const h = await harness({ 'current.md': '- [ ] Current', 'other.md': '- [ ] Candidate' });
     const cursor = await h.search.open({ kind: 'nodes', query: '' }, h.signal);
