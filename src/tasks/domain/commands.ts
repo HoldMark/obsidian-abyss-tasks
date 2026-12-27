@@ -187,7 +187,7 @@ export interface DependencyRemovalRecovery {
 }
 
 /** One line a related removal changed, keyed by its post-removal occurrence. */
-export interface RelatedLineRecovery {
+interface RelatedLineRecovery {
   readonly target: TaskNodeRef;
   readonly beforeIds: readonly string[];
   readonly afterIds: readonly string[];

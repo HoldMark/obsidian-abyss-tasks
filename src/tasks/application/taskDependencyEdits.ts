@@ -55,7 +55,7 @@ export interface TaskDependencyEdit {
 }
 
 /** One line's `🧷` list, back from `from` to `to`, when its source still reads `after`. */
-export interface RelatedListRestore {
+interface RelatedListRestore {
   readonly target: TaskNodeRef;
   readonly from: readonly string[];
   readonly to: readonly string[];

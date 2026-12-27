@@ -2127,6 +2127,66 @@ describe('related commands', () => {
     expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 c\n- [ ] B 🆔 b\n- [ ] C 🆔 c 🧷 a\n');
   });
 
+  it('writes only the missing side when re-adding a one-sided link', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a\n- [ ] B 🆔 b 🧷 a\n' });
+    const result = await h.application.execute({
+      type: 'add-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    expect(result).toMatchObject({ type: 'ok', changed: true });
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('leaves an already linked pair unchanged', async () => {
+    const markdown = '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n';
+    const h = await harness({ 'tasks.md': markdown });
+    const result = await h.application.execute({
+      type: 'add-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    expect(result).toMatchObject({ type: 'ok', changed: false });
+    expect(await h.read()).toBe(markdown);
+  });
+
+  it('refuses an Undo after the title changed even with the same list', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n' });
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    await h.application.execute({
+      type: 'append-title',
+      target: target(h, 'A'),
+      markdown: 'renamed',
+    });
+    const edited = await h.read();
+    expect(edited).not.toContain('🧷');
+    expect((await h.application.execute(inverse)).type).not.toBe('ok');
+    expect(await h.read()).toBe(edited);
+  });
+
+  it('rejects malformed related recovery and missing-id input', async () => {
+    const markdown = '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n';
+    const h = await harness({ 'tasks.md': markdown });
+    const a = target(h, 'A');
+    const source = { before: 'x', after: 'y' };
+    for (const recovery of [
+      { lines: [] },
+      { lines: [{ target: a, beforeIds: ['not an id'], afterIds: [], source }] },
+    ])
+      expect((await h.application.execute({ type: 'restore-related', recovery })).type).toBe(
+        'invalid',
+      );
+    expect(
+      (await h.application.execute({ type: 'remove-related-id', target: a, id: 'not an id' })).type,
+    ).toBe('invalid');
+    expect(await h.read()).toBe(markdown);
+  });
+
   it('rejects a self link and an id the line does not declare', async () => {
     const h = await harness({ 'tasks.md': '- [ ] A 🆔 a\n' });
     expect(
