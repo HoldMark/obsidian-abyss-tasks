@@ -10,6 +10,8 @@ import {
   type TaskDependencyQueryApi,
   type TaskDependencyRelation,
   type TaskNodeRef,
+  type TaskRelatedProjection,
+  type TaskRelatedRelation,
   type TaskSearchApi,
 } from '../../tasks';
 import {
@@ -17,6 +19,7 @@ import {
   mountDependencySearch,
   type DependencyPickerCommitResult,
   type DependencySearchHandle,
+  type DependencySearchKind,
 } from '../../ui/dependencySearch';
 import type { InlineUndoPosition } from '../../ui/inlineTaskUndo';
 import { inspectorDependencyRow, inspectorDependencyTitle } from '../../ui/inspectorTaskElements';
@@ -27,6 +30,7 @@ import { renderStatusMarker } from '../../ui/StatusMarker';
 import {
   dependencyDirectionLabel,
   dependencyRelationPresentation,
+  relatedRelationPresentation,
 } from '../../ui/taskDependencyPresentation';
 import type { TaskDependencySearchProvider } from '../../ui/TaskDependencySearchProvider';
 import { startTaskNodeDrag } from '../../ui/taskNodeDrag';
@@ -66,10 +70,7 @@ interface InspectorDependenciesOptions {
   };
   readonly commands: {
     readonly executeDependencyCommand: (
-      command: Extract<
-        TaskCommand,
-        { type: 'add-dependency' | 'remove-dependency' | 'reverse-dependency' }
-      >,
+      command: InspectorLinkCommand,
       position?: InlineUndoPosition,
     ) => Promise<boolean>;
     readonly createDependencySubtask: (
@@ -78,29 +79,50 @@ interface InspectorDependenciesOptions {
     ) => Promise<DependencyPickerCommitResult>;
   };
 }
+/** Commands the inspector's link sections issue: blocker edges and symmetric related links. */
+export type InspectorLinkCommand = Extract<
+  TaskCommand,
+  {
+    type:
+      | 'add-dependency'
+      | 'remove-dependency'
+      | 'reverse-dependency'
+      | 'add-related'
+      | 'remove-related'
+      | 'remove-related-id';
+  }
+>;
+
 /** Collapsed sections for the selected task; transient and expanded again for a new task. */
 interface DependencyDisclosureState {
   readonly selectionKey: string;
-  readonly collapsed: ReadonlySet<DependencyDirection>;
+  readonly collapsed: ReadonlySet<DependencySearchKind>;
 }
 
-function dependencyAddSelector(direction: DependencyDirection): string {
-  return `[data-dependency-direction="${direction}"] .abyss-dep-add`;
+function dependencyAddSelector(kind: DependencySearchKind): string {
+  return `[data-dependency-direction="${kind}"] .abyss-dep-add`;
 }
 
-/** Saved tasks always show both sections; a creation preview shows them only once linked. */
+/**
+ * Saved tasks always show Related, Blocked by and Blocks. A creation preview has no saved line to
+ * relate yet, so it shows only blocker sections, and only once linked.
+ */
 function dependencySectionDirections(
   projection: TaskDependencyProjection,
   preview: boolean,
-): readonly DependencyDirection[] {
+): readonly DependencySearchKind[] {
+  if (!preview) return ['related', 'blocked-by', 'blocks'];
   const linked = projection.blockedBy.length > 0 || projection.blocks.length > 0;
-  return !preview || linked ? ['blocked-by', 'blocks'] : [];
+  return linked ? ['blocked-by', 'blocks'] : [];
 }
+
+const NO_RELATED: TaskRelatedProjection = { related: [] };
 
 interface DependencySectionInputs {
   readonly current: TaskNodeRef;
   readonly projection: TaskDependencyProjection;
-  readonly directions: readonly DependencyDirection[];
+  readonly related: TaskRelatedProjection;
+  readonly directions: readonly DependencySearchKind[];
   readonly key: string;
 }
 interface RenderedDependencySections {
@@ -191,11 +213,11 @@ export class InspectorDependencies {
     };
   }
 
-  #collapsed(direction: DependencyDirection): boolean {
+  #collapsed(direction: DependencySearchKind): boolean {
     return this.#disclosure?.collapsed.has(direction) === true;
   }
 
-  #toggleCollapsed(section: HTMLElement, direction: DependencyDirection): void {
+  #toggleCollapsed(section: HTMLElement, direction: DependencySearchKind): void {
     const disclosure = this.#disclosure;
     if (disclosure === undefined) return;
     const collapsed = new Set(disclosure.collapsed);
@@ -266,10 +288,12 @@ export class InspectorDependencies {
     const current = taskNodeRef(task);
     const projection = preview?.dependencies ?? this.#queries?.dependencies(current);
     if (projection === undefined) return undefined;
+    const related = this.#relatedFor(current, preview !== undefined);
     const directions = dependencySectionDirections(projection, preview !== undefined);
     const key = JSON.stringify([
       this.#referenceKey(current),
       directions,
+      ['related', related.related.map((relation) => this.#relatedKey(relation))],
       ['blocked-by', projection.blockedBy.map((relation) => this.#relationKey(relation))],
       ['blocks', projection.blocks.map((relation) => this.#relationKey(relation))],
       this.#statusRegistry
@@ -283,7 +307,33 @@ export class InspectorDependencies {
           definition.core,
         ]),
     ]);
-    return { current, projection, directions, key };
+    return { current, projection, related, directions, key };
+  }
+
+  /** A creation preview has no saved line to relate yet. */
+  #relatedFor(current: TaskNodeRef, preview: boolean): TaskRelatedProjection {
+    if (preview) return NO_RELATED;
+    return this.#queries?.related(current) ?? NO_RELATED;
+  }
+
+  #relatedKey(relation: TaskRelatedRelation): readonly unknown[] {
+    if (relation.type === 'unavailable') return [relation.type, relation.dependencyId];
+    if (relation.type === 'ambiguous')
+      return [
+        relation.type,
+        relation.dependencyId,
+        relation.candidates.map((candidate) => this.#referenceKey(candidate.target)),
+      ];
+    const task = relation.task.node;
+    return [
+      relation.type,
+      relation.dependencyId,
+      this.#referenceKey(relation.task.target),
+      task.title,
+      task.status,
+      task.statusSymbol,
+      task.priority,
+    ];
   }
 
   #canReuseSections(inputs: DependencySectionInputs): boolean {
@@ -305,13 +355,15 @@ export class InspectorDependencies {
   }
 
   #renderSections(inputs: DependencySectionInputs): void {
-    const sections = inputs.directions.map((direction) =>
-      this.#renderDependencySection(
+    const sections = inputs.directions.map((direction) => {
+      if (direction === 'related')
+        return this.#renderRelatedSection(inputs.related.related, inputs.current);
+      return this.#renderDependencySection(
         direction,
         direction === 'blocked-by' ? inputs.projection.blockedBy : inputs.projection.blocks,
         inputs.current,
-      ),
-    );
+      );
+    });
     const root = this.#host.root();
     // Dependencies close the inspector, after the task's own description, comments and sub-tasks.
     const subtasks = root.querySelector(':scope > .abyss-subtask-section');
@@ -370,6 +422,102 @@ export class InspectorDependencies {
     });
     this.#applyCollapsed(section, this.#collapsed(direction));
     return section;
+  }
+
+  /** Same disclosure, list and add control as a dependency section, with a single total count. */
+  #renderRelatedSection(
+    relations: readonly TaskRelatedRelation[],
+    current: TaskNodeRef,
+  ): HTMLElement {
+    const section = this.#host.root().createDiv({
+      cls: 'abyss-right-section abyss-dep-section',
+      attr: { 'data-dependency-direction': 'related' },
+    });
+    const label = uiText('related');
+    const toggle = section.createEl('button', {
+      cls: 'abyss-right-section-header abyss-dep-section-toggle',
+      attr: {
+        type: 'button',
+        'aria-label': uiText('relatedSectionCount', { label, total: relations.length }),
+      },
+    });
+    toggle.createSpan({ cls: 'abyss-dep-section-chevron', attr: { 'aria-hidden': 'true' } });
+    toggle.createSpan({ cls: 'abyss-right-section-label', text: label });
+    toggle.createSpan({
+      cls: 'abyss-right-section-count abyss-dep-section-count',
+      text: String(relations.length),
+      attr: { 'aria-hidden': 'true' },
+    });
+    toggle.addEventListener('click', () => {
+      this.#toggleCollapsed(section, 'related');
+    });
+    const body = section.createDiv({ cls: 'abyss-dep-section-body' });
+    const list = body.createDiv({ cls: 'abyss-subtask-list abyss-dep-list' });
+    for (const relation of relations) this.#renderRelatedRow(list, relation, current);
+    const add = body.createEl('button', {
+      cls: 'abyss-subtask-add-row abyss-dep-add',
+      attr: { type: 'button', 'aria-label': uiText('addRelated'), 'aria-haspopup': 'dialog' },
+    });
+    add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
+    add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addRelated') });
+    add.addEventListener('click', () => {
+      this.showSearch('related');
+    });
+    this.#applyCollapsed(section, this.#collapsed('related'));
+    return section;
+  }
+
+  #renderRelatedRow(
+    container: HTMLElement,
+    relation: TaskRelatedRelation,
+    current: TaskNodeRef,
+  ): void {
+    const presentation = relatedRelationPresentation(relation);
+    const row = inspectorDependencyRow(container, presentation.state, presentation.unavailable);
+    if (relation.type === 'resolved') {
+      renderStatusMarker(row, {
+        task: relation.task.node,
+        registry: this.#statusRegistry,
+        interactive: 'menu',
+        onLeftClick: () => {},
+        onContextMenu: (event) => {
+          this.#surfaces.openDependencyStatusMenu(event, relation.task.node);
+        },
+      });
+      row.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const previous = this.#state.get('taskStack');
+        this.#state.openInspectorDependency(relation.task);
+        if (this.#state.get('taskStack') !== previous)
+          this.#host.root().querySelector<HTMLElement>('.abyss-inspector-back')?.focus();
+      });
+    }
+    inspectorDependencyTitle(row, presentation, relation.type === 'resolved' ? 'button' : 'span');
+    if (presentation.unavailable)
+      row.createSpan({
+        cls: 'abyss-dep-id',
+        text: relation.dependencyId,
+        attr: { 'aria-label': relation.dependencyId },
+      });
+    const command: InspectorLinkCommand =
+      relation.type === 'resolved'
+        ? { type: 'remove-related', a: current, b: relation.task.target }
+        : { type: 'remove-related-id', target: current, id: relation.dependencyId };
+    renderRowRemove(
+      row,
+      'abyss-dep-remove',
+      {
+        label: presentation.removeLabel,
+        title: presentation.removeLabel,
+        failure: uiText('couldNotUpdateRelated'),
+      },
+      () =>
+        this.#commands.executeDependencyCommand(command, {
+          list: '[data-dependency-direction="related"] .abyss-subtask-list',
+          index: [...container.querySelectorAll('.abyss-dep-row')].indexOf(row),
+          title: relation.type === 'resolved' ? presentation.title : relation.dependencyId,
+        }),
+    );
   }
 
   #dependencyDropCommand(
@@ -591,7 +739,7 @@ export class InspectorDependencies {
     this.#positionDependencySearch();
   }
 
-  showSearch(direction: DependencyDirection): void {
+  showSearch(direction: DependencySearchKind): void {
     this.#surfaces.clearPopovers();
     const provider = this.#provider,
       search = this.#searchApi;
@@ -610,20 +758,18 @@ export class InspectorDependencies {
         const current = this.#host.dependencyTask();
         if (current === undefined)
           return { type: 'validation-error', message: uiText('theCurrentTaskIsNoLongerAvailable') };
-        const eligibility =
-          chosen === 'blocked-by'
-            ? this.#queries?.dependencyEligibility(option.task.target, taskNodeRef(current))
-            : this.#queries?.dependencyEligibility(taskNodeRef(current), option.task.target);
-        if (eligibility?.type !== 'allowed')
+        const command = this.#pickedLinkCommand(chosen, taskNodeRef(current), option.task.target);
+        if (command === undefined)
           return { type: 'validation-error', message: uiText('taskChangedSelectAgainOrEditText') };
-        const committed = await this.#commands.executeDependencyCommand({
-          type: 'add-dependency',
-          blocker: chosen === 'blocked-by' ? option.task.target : taskNodeRef(current),
-          dependent: chosen === 'blocked-by' ? taskNodeRef(current) : option.task.target,
-        });
+        const committed = await this.#commands.executeDependencyCommand(command);
         return { type: committed ? 'committed' : 'failed' };
       },
-      createNew: (text, chosen) => this.#commands.createDependencySubtask(text, chosen),
+      // A related link joins two existing tasks; it never creates a sub-task.
+      ...(direction === 'related'
+        ? {}
+        : {
+            createNew: (text: string) => this.#commands.createDependencySubtask(text, direction),
+          }),
       onClose: (restoreFocus) => {
         const surface = this.#search?.element;
         if (surface !== undefined) this.#surfaces.releasePlacement(surface);
@@ -636,6 +782,23 @@ export class InspectorDependencies {
         this.#positionDependencySearch(element);
       },
     });
+  }
+
+  /** The link a picked candidate would add, or nothing when the index no longer allows it. */
+  #pickedLinkCommand(
+    chosen: DependencySearchKind,
+    current: TaskNodeRef,
+    picked: TaskNodeRef,
+  ): InspectorLinkCommand | undefined {
+    if (chosen === 'related')
+      return this.#queries?.relatedEligibility(current, picked).type === 'allowed'
+        ? { type: 'add-related', a: current, b: picked }
+        : undefined;
+    const blocker = chosen === 'blocked-by' ? picked : current;
+    const dependent = chosen === 'blocked-by' ? current : picked;
+    return this.#queries?.dependencyEligibility(blocker, dependent).type === 'allowed'
+      ? { type: 'add-dependency', blocker, dependent }
+      : undefined;
   }
 
   #dependencyAnchor(): HTMLElement | null {

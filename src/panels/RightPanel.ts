@@ -14,7 +14,7 @@ import { inspectorTaskHeader, inspectorTitleEditor } from '../ui/inspectorTaskEl
 import type { LocalSearchScopeHost } from '../ui/localSearchKeys';
 import type { TaskContextAction } from '../ui/taskContextMenu';
 import type { TaskDependencySearchProvider } from '../ui/TaskDependencySearchProvider';
-import { InspectorDependencies } from './right/InspectorDependencies';
+import { InspectorDependencies, type InspectorLinkCommand } from './right/InspectorDependencies';
 import { mountInspectorFieldVisibility } from './right/inspectorFieldVisibility';
 import { InspectorPlanningSurfaces } from './right/InspectorPlanningSurfaces';
 import { growCommentEditor, InspectorSections } from './right/InspectorSections';
@@ -2242,10 +2242,7 @@ export class RightPanel {
   }
 
   private async executeDependencyCommand_abyssPrivate(
-    command: Extract<
-      TaskCommand,
-      { type: 'add-dependency' | 'remove-dependency' | 'reverse-dependency' }
-    >,
+    command: InspectorLinkCommand,
     position?: InlineUndoPosition,
   ): Promise<boolean> {
     if (this.tasks_abyssPrivate === undefined) return false;

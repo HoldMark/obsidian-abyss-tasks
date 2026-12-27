@@ -459,6 +459,11 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   TaskDependencySummary: ['src/ui/taskDependencyPresentation.ts'],
   TaskDependencyEligibility: ['src/ui/dependencySearch.ts'],
   TaskDependencyProjection: ['src/panels/right/InspectorDependencies.ts'],
+  TaskRelatedProjection: ['src/panels/right/InspectorDependencies.ts'],
+  TaskRelatedRelation: [
+    'src/panels/right/InspectorDependencies.ts',
+    'src/ui/taskDependencyPresentation.ts',
+  ],
   TaskDependencyRelation: ['src/panels/right/InspectorDependencies.ts'],
   TaskNodeSnapshot: ['src/ui/dependencySearch.ts'],
   TaskRef: [
@@ -617,6 +622,8 @@ const PUBLIC_INTERFACE_MEMBER_CONSUMERS: Record<string, string | readonly string
   'TaskDependencyQueryApi.dependencyLinks': 'src/panels/task-collection/canvasProjection.ts',
   'TaskDependencyQueryApi.dependencySummary': 'src/panels/CenterPanel.ts',
   'TaskDependencyQueryApi.dependencyEligibility': 'src/panels/right/InspectorDependencies.ts',
+  'TaskDependencyQueryApi.related': 'src/panels/right/InspectorDependencies.ts',
+  'TaskDependencyQueryApi.relatedEligibility': 'src/panels/right/InspectorDependencies.ts',
 };
 
 function source(path: string): string {

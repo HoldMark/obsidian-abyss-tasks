@@ -1693,7 +1693,7 @@ describe('RightPanel block editing', () => {
       });
       try {
         const sections = [...h.el.querySelectorAll('.abyss-dep-section')];
-        expect(sections).toHaveLength(2);
+        expect(sections).toHaveLength(3);
         const remove = expectDefined(
           h.el.querySelector<HTMLButtonElement>('.abyss-chip-tag .abyss-chip-remove'),
         );
@@ -1715,7 +1715,7 @@ describe('RightPanel block editing', () => {
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await flushMicrotasks(30);
         expect(h.el.querySelector('.abyss-tag-input')).toBeNull();
-        expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
+        expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(3);
       } finally {
         release.resolve();
         stop();

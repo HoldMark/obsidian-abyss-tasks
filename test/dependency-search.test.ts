@@ -16,6 +16,7 @@ import {
   mountDependencySearch,
   rejectionLabel,
   type DependencyPickerCommitResult,
+  type DependencySearchKind,
 } from '../src/ui/dependencySearch';
 import { InteractionRegistry } from '../src/ui/interactionOwnership';
 import type { DependencyCandidate } from '../src/ui/TaskDependencySearchProvider';
@@ -68,8 +69,8 @@ async function fixture(
     h.close();
   });
   let current: TaskNodeRef | undefined = expectDefined(h.index.listNodes()[0]).target;
-  const writes: Array<{ title: string; direction: DependencyDirection; target: TaskNodeRef }> = [];
-  const creates: Array<readonly [string, DependencyDirection]> = [];
+  const writes: Array<{ title: string; direction: DependencySearchKind; target: TaskNodeRef }> = [];
+  const creates: Array<readonly [string, DependencySearchKind]> = [];
   const provider = createTaskDependencySearchProvider(h.search, h.index, h.scheduler);
   const release = vi.fn();
   const callbacks = {
@@ -83,14 +84,14 @@ async function fixture(
     current: () => current,
     selectExisting: async (
       option: { task: { target: TaskNodeRef; node: { title: string } } },
-      chosen: DependencyDirection,
+      chosen: DependencySearchKind,
     ): Promise<DependencyPickerCommitResult> => {
       writes.push({ title: option.task.node.title, target: option.task.target, direction: chosen });
       return { type: 'committed' as const };
     },
     createNew: async (
       text: string,
-      chosen: DependencyDirection,
+      chosen: DependencySearchKind,
     ): Promise<DependencyPickerCommitResult> => {
       creates.push([text, chosen]);
       return { type: 'committed' as const };
@@ -139,6 +140,39 @@ async function fixture(
     },
   };
 }
+it('opens a related picker without direction controls or a create row', async () => {
+  const h = await fixture(3);
+  const { provider, search, current, selectExisting, onClose, ownership, position } = h.callbacks;
+  const handle = mountDependencySearch(activeDocument.body, {
+    direction: 'related',
+    canChangeDirection: false,
+    provider,
+    search,
+    current,
+    selectExisting,
+    onClose,
+    ownership,
+    position,
+  });
+  cleanup.push(() => {
+    handle.destroy();
+  });
+  const input = expectDefined(handle.element.querySelector<HTMLInputElement>('input'));
+  input.value = 'Brand new';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await searchUiCompleted(handle.element);
+  expect(handle.element.getAttribute('aria-label')).toBe('Add related task');
+  expect(handle.element.querySelector('.abyss-dep-search-directions')).toBeNull();
+  expect(
+    expectDefined(handle.element.querySelector<HTMLElement>('.abyss-dep-search-create')).hidden,
+  ).toBe(true);
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+  );
+  await flushMicrotasks();
+  expect(h.creates).toEqual([]);
+});
+
 it('paints and focuses the shell before a held real range and never creates while pending', async () => {
   const h = await fixture();
   const held = deferred<void>();

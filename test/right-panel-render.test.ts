@@ -813,7 +813,14 @@ describe('RightPanel.renderTask', () => {
       (element) => element.textContent,
     );
 
-    expect(headings).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(headings).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(el.querySelector('.abyss-right-divider')).toBeNull();
   });
 
@@ -1412,10 +1419,10 @@ describe('RightPanel.renderTask', () => {
         el.querySelectorAll<HTMLElement>('.abyss-right-section-label'),
         (element) => element.textContent,
       ),
-    ).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    ).toEqual(['Description', 'Comments', 'Sub-tasks', 'Related', 'Blocked by', 'Blocks']);
     expect(
       Array.from(el.querySelectorAll('.abyss-dep-section-count'), (count) => count.textContent),
-    ).toEqual(['0/0', '0/0']);
+    ).toEqual(['0', '0/0', '0/0']);
   });
 
   it.each(['A', 'B', 'C', 'E', 'F'] as const)(

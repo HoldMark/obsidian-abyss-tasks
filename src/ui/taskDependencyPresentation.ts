@@ -4,6 +4,7 @@ import type {
   DependencyDirection,
   TaskDependencyRelation,
   TaskDependencySummary,
+  TaskRelatedRelation,
   TaskSnapshot,
 } from '../tasks';
 
@@ -128,6 +129,34 @@ export function dependencyRelationPresentation(relation: TaskDependencyRelation)
   return {
     title: uiText('taskUnavailable'),
     removeLabel: uiText('removeUnavailableDependency'),
+    done: false,
+    unavailable: true,
+    state: 'satisfied',
+  };
+}
+
+/** Related rows reuse dependency row styling; a closed peer reads as settled, not blocking. */
+export function relatedRelationPresentation(relation: TaskRelatedRelation): {
+  readonly title: string;
+  readonly removeLabel: string;
+  readonly done: boolean;
+  readonly unavailable: boolean;
+  readonly state: 'active' | 'satisfied';
+} {
+  if (relation.type === 'resolved') {
+    const { title, status } = relation.task.node;
+    return {
+      title,
+      removeLabel: uiText('removeRelatedValue', { title }),
+      done: status === 'done',
+      unavailable: false,
+      state: status === 'done' || status === 'cancelled' ? 'satisfied' : 'active',
+    };
+  }
+  return {
+    title:
+      relation.type === 'ambiguous' ? uiText('multipleTasksUseThisId') : uiText('taskUnavailable'),
+    removeLabel: uiText('removeUnavailableRelated'),
     done: false,
     unavailable: true,
     state: 'satisfied',

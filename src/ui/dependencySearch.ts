@@ -44,13 +44,16 @@ import type {
   TaskDependencySearchSession,
 } from './TaskDependencySearchProvider';
 
+/** A blocking direction, or the symmetric related link that has no direction. */
+export type DependencySearchKind = DependencyDirection | 'related';
+
 export interface DependencySearchOption {
   readonly address: TaskSearchAddress;
   readonly offset: number;
   readonly title: string;
   readonly context: string;
   readonly sourcePath?: string;
-  readonly directions: readonly DependencyDirection[];
+  readonly directions: readonly DependencySearchKind[];
   readonly disabledReason?: string;
 }
 
@@ -93,18 +96,19 @@ export type DependencyPickerCommitResult =
   | { readonly type: 'failed' };
 
 export interface DependencySearchOptions {
-  readonly direction: DependencyDirection;
+  readonly direction: DependencySearchKind;
   readonly canChangeDirection: boolean;
   readonly provider: TaskDependencySearchProvider;
   readonly search: TaskSearchApi;
   readonly current: () => TaskNodeRef | undefined;
   readonly selectExisting: (
     option: DependencySearchCommitOption,
-    direction: DependencyDirection,
+    direction: DependencySearchKind,
   ) => Promise<DependencyPickerCommitResult>;
-  readonly createNew: (
+  /** Omitted when the picker only links existing tasks. */
+  readonly createNew?: (
     text: string,
-    direction: DependencyDirection,
+    direction: DependencySearchKind,
   ) => Promise<DependencyPickerCommitResult>;
   readonly onClose: (restoreFocus: boolean) => void;
   readonly position?: (element: HTMLElement) => void;
@@ -141,7 +145,7 @@ function updateActive(list: HTMLElement, input: HTMLInputElement, activeOffset: 
 }
 
 function isEligible(
-  direction: DependencyDirection,
+  direction: DependencySearchKind,
   option: DependencySearchOption | undefined,
 ): option is DependencySearchOption {
   return option?.directions.includes(direction) === true;
@@ -254,8 +258,8 @@ export function mountDependencySearch(
 
 function bindDirectionControls(
   view: SearchElements,
-  chosen: DependencyDirection,
-  choose: (direction: DependencyDirection) => void,
+  chosen: DependencySearchKind,
+  choose: (direction: DependencySearchKind) => void,
 ): void {
   for (const direction of ['blocked-by', 'blocks'] as const) {
     const button = view.directionControls?.createEl('button', {
@@ -319,13 +323,18 @@ function acquirePickerScope(
   };
 }
 
+function searchDialogLabel(callbacks: DependencySearchOptions): string {
+  if (callbacks.direction === 'related') return uiText('addRelated');
+  return callbacks.canChangeDirection
+    ? uiText('addDependency')
+    : uiText('addDependencyValue', { value: dependencyDirectionLabel(callbacks.direction) });
+}
+
 function createSearchElements(
   container: HTMLElement,
   callbacks: DependencySearchOptions,
 ): SearchElements {
-  const dialogLabel = callbacks.canChangeDirection
-    ? uiText('addDependency')
-    : uiText('addDependencyValue', { value: dependencyDirectionLabel(callbacks.direction) });
+  const dialogLabel = searchDialogLabel(callbacks);
   const element = container.createDiv({
     cls: 'abyss-scroll-root abyss-popover abyss-popover-anchored abyss-dep-search',
     attr: { role: 'dialog', 'aria-label': dialogLabel, tabindex: '-1' },
@@ -386,7 +395,7 @@ class DependencySearchController {
     | undefined;
   #settledDemand: string | undefined;
   #publishing = false;
-  #direction: DependencyDirection;
+  #direction: DependencySearchKind;
   #selected: TaskSearchAddress | undefined;
   #selectedOffset: number | undefined;
   #movement: AbortController | undefined;
@@ -408,7 +417,7 @@ class DependencySearchController {
   #attached = false;
   #generation: number | undefined;
   #intentGeneration: number | undefined;
-  #intentDirection: DependencyDirection | undefined;
+  #intentDirection: DependencySearchKind | undefined;
   #query = '';
   readonly #segment = createSearchWordSegmenter();
   #highlight: PreparedSearchQuery | undefined;
@@ -491,7 +500,8 @@ class DependencySearchController {
     this.#candidates = [];
     this.view.list.empty();
     this.view.input.removeAttribute('aria-activedescendant');
-    this.view.createAffordance.hidden = this.view.input.value.trim() === '';
+    this.view.createAffordance.hidden =
+      this.callbacks.createNew === undefined || this.view.input.value.trim() === '';
     this.view.createAffordance.setText(
       uiText('createValueAsSubTask', { value: this.view.input.value.trim() }),
     );
@@ -1175,7 +1185,7 @@ class DependencySearchController {
     updateActive(this.view.list, this.view.input, -1);
     this.refresh();
   };
-  choose = (chosen: DependencyDirection): void => {
+  choose = (chosen: DependencySearchKind): void => {
     if (this.#commit.busy() || chosen === this.#direction) return;
     this.#direction = chosen;
     showSearchDirection(this.view, chosen);
@@ -1192,8 +1202,10 @@ class DependencySearchController {
     this.#selected = undefined;
     updateActive(this.view.list, this.view.input, -1);
     const text = this.view.input.value,
-      direction = this.#direction;
-    this.#commit.run(() => this.callbacks.createNew(text, direction));
+      direction = this.#direction,
+      createNew = this.callbacks.createNew;
+    if (createNew === undefined) return;
+    this.#commit.run(() => createNew(text, direction));
   };
   readonly #select = (option: DependencySearchOption): void => {
     if (
@@ -1409,7 +1421,7 @@ function refreshSearchSelection(
   updateActive(view.list, view.input, active?.offset ?? -1);
 }
 
-function showSearchDirection(view: SearchElements, direction: DependencyDirection): void {
+function showSearchDirection(view: SearchElements, direction: DependencySearchKind): void {
   focusWithoutScroll(view.input);
   view.directionControls
     ?.querySelectorAll<HTMLButtonElement>('[data-direction]')

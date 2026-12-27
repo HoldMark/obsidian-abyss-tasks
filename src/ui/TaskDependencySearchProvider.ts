@@ -2,7 +2,6 @@ import type { BrowserTaskScheduler } from '../browserTaskScheduler';
 import {
   TaskSearchError,
   searchHydrationLimits,
-  type DependencyDirection,
   type TaskDependencyEligibility,
   type TaskDependencyQueryApi,
   type TaskNodeRef,
@@ -14,7 +13,11 @@ import {
   type TaskSearchHit,
   type TaskSearchState,
 } from '../tasks';
-import { rejectionLabel, type DependencySearchOption } from './dependencySearch';
+import {
+  rejectionLabel,
+  type DependencySearchKind,
+  type DependencySearchOption,
+} from './dependencySearch';
 import { taskNodeLine } from './taskSelection';
 
 export interface DependencyCandidate {
@@ -42,7 +45,7 @@ export interface TaskDependencySearchProvider {
   open(
     query: string,
     current: TaskNodeRef,
-    direction: DependencyDirection,
+    direction: DependencySearchKind,
     signal: AbortSignal,
   ): Promise<TaskDependencySearchSession>;
 }
@@ -91,7 +94,7 @@ class DependencySession implements TaskDependencySearchSession {
     },
     private readonly selection: {
       readonly current: TaskNodeRef;
-      readonly direction: DependencyDirection;
+      readonly direction: DependencySearchKind;
     },
     private readonly owner: AbortSignal,
   ) {

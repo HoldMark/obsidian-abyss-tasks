@@ -1306,7 +1306,7 @@ describe('inspector dependency navigation', () => {
     expect(oldMenu.isConnected).toBe(false);
     expect(oldSections.every((section) => !section.isConnected)).toBe(true);
     const currentSections = [...h.el.querySelectorAll('.abyss-dep-section')];
-    expect(currentSections).toHaveLength(2);
+    expect(currentSections).toHaveLength(3);
     expect(
       button(h.el, '[data-dependency-direction="blocked-by"] .abyss-dep-title').textContent,
     ).toBe('Blocker');
@@ -2482,7 +2482,14 @@ describe('RightPanel dependency inspector', () => {
     );
     expect(h.node('Active').node.description).toBe('Hidden prerequisite description');
     expect(h.el.textContent).toContain('Own description');
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 1/4; blocks 0/1');
     const rows = [...h.el.querySelectorAll('.abyss-dep-row')];
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -2499,7 +2506,9 @@ describe('RightPanel dependency inspector', () => {
     expect(rows[2]?.querySelector('[aria-label="Remove unavailable dependency"]')).not.toBeNull();
     expect(rows[3]?.querySelector('[aria-label="Remove ambiguous dependency"]')).not.toBeNull();
     expect(h.el.textContent).not.toContain('Hidden prerequisite description');
-    for (const section of h.el.querySelectorAll('.abyss-dep-section'))
+    for (const section of h.el.querySelectorAll(
+      '.abyss-dep-section:not([data-dependency-direction="related"])',
+    ))
       expect(section.querySelector('.abyss-dep-section-body')?.lastElementChild?.textContent).toBe(
         '+Add dependency',
       );
@@ -2507,40 +2516,77 @@ describe('RightPanel dependency inspector', () => {
 
   it('always shows both empty sections, each with only its add row, after the sub-tasks', async () => {
     const h = await harness('- [ ] Current\n- [ ] Candidate\n');
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/0');
     const sections = [...h.el.querySelectorAll<HTMLElement>('.abyss-dep-section')];
     expect(sections.map((section) => section.dataset['dependencyDirection'])).toEqual([
+      'related',
       'blocked-by',
       'blocks',
     ]);
     expect(sections[0]?.previousElementSibling?.classList.contains('abyss-subtask-section')).toBe(
       true,
     );
-    for (const section of sections) {
+    expect(sections[0]?.querySelector('.abyss-dep-add')?.textContent).toBe('+Add related task');
+    for (const section of sections.slice(1)) {
       expect(section.querySelectorAll('.abyss-dep-row')).toHaveLength(0);
       expect(section.querySelector('.abyss-dep-add')?.textContent).toBe('+Add dependency');
     }
     expect(h.el.querySelector('.abyss-dep-badge, .abyss-dep-lock')).toBeNull();
 
     h.state.set('draggingTaskNode', { source: 'center-card', task: h.node('Candidate') });
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     h.state.set('draggingTaskNode', null);
     h.state.set('taskStack', [h.node('Candidate').root]);
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
   });
 
   it('keeps both sections and their counters after the final relation is removed', async () => {
     notices();
     const h = await harness('- [ ] Current ⛔ blocker\n- [ ] Blocker 🆔 blocker\n');
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/1; blocks 0/0');
 
     button(h.el, '.abyss-dep-remove').click();
     await flushMicrotasks(50);
 
     expect(h.el.querySelector('.abyss-dep-row')).toBeNull();
-    expect(labels(h.el)).toEqual(['Description', 'Comments', 'Sub-tasks', 'Blocked by', 'Blocks']);
+    expect(labels(h.el)).toEqual([
+      'Description',
+      'Comments',
+      'Sub-tasks',
+      'Related',
+      'Blocked by',
+      'Blocks',
+    ]);
     expect(dependencySummary(h.el)).toBe('Dependencies: blocked by 0/0; blocks 0/0');
   });
 
@@ -2609,7 +2655,7 @@ describe('RightPanel dependency inspector', () => {
       );
       expect(h.el.querySelector('.abyss-dep-search input')).toBe(input);
       expect(input.value).toBe('');
-      expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(2);
+      expect(h.el.querySelectorAll('.abyss-dep-section')).toHaveLength(3);
       expect(h.el.querySelector('.abyss-dep-row')?.textContent).toBe('Candidate');
       expect(captured).toHaveLength(0);
       expect(h.el.querySelector('.abyss-undo-row')).toBeNull();
