@@ -24,12 +24,13 @@ async function harness(source: string, extraFiles: Record<string, string> = {}) 
       title,
     ).target;
   const edge = (from: string, to: string) => ({ blocker: target(from), dependent: target(to) });
+  const pair = (a: string, b: string) => ({ a: target(a), b: target(b) });
   const file = (path: string) => {
     const entry = h.app.vault.getAbstractFileByPath(path);
     if (!(entry instanceof TFile)) throw new Error(path);
     return entry;
   };
-  return { ...h, tasks, target, edge, file };
+  return { ...h, tasks, target, edge, pair, file };
 }
 
 describe('compound dependency edits', () => {
@@ -546,4 +547,87 @@ describe('cross-note dependency edits', () => {
       expect(await h.read()).toBe(c);
     },
   );
+});
+
+describe('related edits', () => {
+  type Harness = Awaited<ReturnType<typeof harness>>;
+  const relate = (
+    h: Harness,
+    change: { add?: Array<[string, string]>; remove?: Array<[string, string]> },
+  ) =>
+    editTaskDependencies(h.tasks, {
+      add: [],
+      remove: [],
+      relate: {
+        add: (change.add ?? []).map(([a, b]) => h.pair(a, b)),
+        remove: (change.remove ?? []).map(([a, b]) => h.pair(a, b)),
+      },
+    });
+
+  it('writes both lines and allocates a missing id', async () => {
+    const h = await harness('- [ ] A\n- [ ] B 🆔 b\n');
+    expect((await relate(h, { add: [['A', 'B']] })).type).toBe('ok');
+    expect(await h.read()).toMatch(/^- \[ \] A 🆔 ([a-z0-9]{8}) 🧷 b\n- \[ \] B 🆔 b 🧷 \1\n$/u);
+  });
+
+  it('adds a related pair across two notes in one proven edit', async () => {
+    const h = await harness('- [ ] A 🆔 a\n', { 'other.md': '- [ ] B 🆔 b\n' });
+    expect((await relate(h, { add: [['A', 'B']] })).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n');
+    expect(await h.app.vault.read(h.file('other.md'))).toBe('- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('removes both sides, keeps the ids, and restores the bytes on undo', async () => {
+    const original = '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n';
+    const h = await harness(original);
+    const removed = await relate(h, { remove: [['B', 'A']] });
+    expect(removed.type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
+    if (removed.type !== 'ok') return;
+    expect((await editTaskDependencies(h.tasks, removed.undo)).type).toBe('ok');
+    expect(await h.read()).toBe(original);
+  });
+
+  it('undoes an add that allocated an id without leaving the id behind', async () => {
+    const original = '- [ ] A\n- [ ] B 🆔 b\n';
+    const h = await harness(original);
+    const added = await relate(h, { add: [['A', 'B']] });
+    if (added.type !== 'ok') throw new Error(added.type);
+    expect((await editTaskDependencies(h.tasks, added.undo)).type).toBe('ok');
+    expect(await h.read()).toBe(original);
+  });
+
+  it('removes a one-sided link from the side without a 🧷 marker', async () => {
+    const h = await harness('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b\n');
+    expect((await relate(h, { remove: [['B', 'A']] })).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
+  });
+
+  it('completes a one-sided link on add', async () => {
+    const h = await harness('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b\n');
+    expect((await relate(h, { add: [['A', 'B']] })).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('rejects a self link and the removal of an unlinked pair without writing', async () => {
+    const source = '- [ ] A 🆔 a\n- [ ] C\n';
+    const h = await harness(source);
+    expect((await relate(h, { add: [['A', 'A']] })).type).toBe('failed');
+    expect((await relate(h, { remove: [['A', 'C']] })).type).toBe('failed');
+    expect(await h.read()).toBe(source);
+  });
+
+  it('rejects a pair whose id is shared by two tasks', async () => {
+    const source = '- [ ] A 🆔 dup\n- [ ] B 🆔 dup\n- [ ] C 🆔 c\n';
+    const h = await harness(source);
+    expect((await relate(h, { add: [['A', 'C']] })).type).toBe('failed');
+    expect(await h.read()).toBe(source);
+  });
+
+  it('leaves blocker lists and their semantics alone', async () => {
+    const h = await harness('- [ ] A 🆔 a\n- [ ] B 🆔 b ⛔ a\n');
+    expect((await relate(h, { add: [['A', 'B']] })).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b ⛔ a 🧷 a\n');
+    expect(h.index.dependencies(h.target('B')).activeBlockedByCount).toBe(1);
+  });
 });
