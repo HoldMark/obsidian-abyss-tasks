@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { FIXTURE_FOLDER, type FixtureKind } from './types.ts';
+import { FIXTURE_FOLDER, PROSE_FOLDER, type FixtureKind } from './types.ts';
 export { FIXTURE_FOLDER } from './types.ts';
 
 export interface Fixture {
@@ -46,6 +46,14 @@ function taskBlock(anchor: string, id: number, kind: FixtureKind): string {
     return '- [ ] Duplicate profile root\n  - [ ] Duplicate profile child';
   return ordinaryTaskBlock(anchor, id, kind);
 }
+function blockers(id: number, kind: FixtureKind): number[] {
+  if (kind !== 'canvas') return id % 4 === 1 ? [id - 1] : [];
+  if (id < 2000) return id === 0 ? [] : [id - 1];
+  const index = id % 10;
+  if (index === 0) return [];
+  if (index === 9) return [id - 4, id - 3, id - 2, id - 1];
+  return [id - Math.min(index, 4)];
+}
 function ordinaryTaskBlock(anchor: string, id: number, kind: FixtureKind): string {
   const symbol = [' ', '/', 'x', '-'][id % 4] ?? ' ';
   const offset = symbol === 'x' || symbol === '-' ? -(id % 300) - 1 : (id % 365) - 300;
@@ -60,7 +68,8 @@ function ordinaryTaskBlock(anchor: string, id: number, kind: FixtureKind): strin
   if (symbol === 'x') parts.push(`✅ ${date}`);
   if (symbol === '-') parts.push(`❌ ${date}`);
   parts.push(`🆔 profile-${id}`);
-  if (id % 4 === 1) parts.push(`⛔ profile-${id - 1}`);
+  const parents = blockers(id, kind).map((parent) => `profile-${parent}`);
+  if (parents.length > 0) parts.push(`⛔ ${parents.join(', ')}`);
   const lines = [
     parts.join(' '),
     `  - > Description **rich text** with [[Profile reference]] and scope ${id}.`,
@@ -94,6 +103,19 @@ function projectFile(anchor: string, project: number, kind: FixtureKind): string
   return `${lines.join('\n')}\n`;
 }
 
+function addProseNotes(files: Record<string, string>): void {
+  const body = Array.from(
+    { length: 48 },
+    (_, n) =>
+      `- Observation ${n + 1} from the meeting\n  Supporting details and follow-up questions.`,
+  ).join('\n');
+  for (let i = 0; i < 2048; i++) {
+    const link = i % 8 === 0 ? ' See [[Profile reference]].' : '';
+    files[`${PROSE_FOLDER}Note-${i}.md`] =
+      `---\nsection: ${i}\n---\n# Meeting ${i}\nNotes for #profile/prose.${link}\n\n${body}\n`;
+  }
+}
+
 export function createFixture(anchor: string, kind: FixtureKind = 'standard'): Fixture {
   if (
     !/^\d{4}-\d{2}-\d{2}$/u.test(anchor) ||
@@ -115,6 +137,7 @@ export function createFixture(anchor: string, kind: FixtureKind = 'standard'): F
   ).join('\n');
   files[`${FIXTURE_FOLDER}/inbox.md`] = '# Performance command sandbox\n';
   if (kind === 'single-note') addSearchSources(files);
+  if (kind === 'sparse') addProseNotes(files);
   const blocks = Array.from({ length: 4000 }, (_, id) => taskBlock(anchor, id, kind));
   const rootsPerFile = Object.fromEntries(
     Object.entries(files)

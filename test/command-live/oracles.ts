@@ -1,4 +1,4 @@
-import type { TaskTreeV1 } from '../../api';
+import type { TaskDependencyPreviewV1, TaskDtoV1, TaskTreeV1 } from '../../api';
 import { projectCommandSnapshot } from '../../src/ai/commandRecovery';
 import type { CommandSessionSnapshot } from '../../src/ai/commandTypes';
 import { normalizeLinkCarrier, taskLinkFailures } from './linkOracle';
@@ -42,6 +42,8 @@ export interface TurnEvidence {
   inboxMembers?: readonly boolean[];
   focus?: readonly ObservationExpectation[];
   proposalKinds?: readonly string[];
+  dependencyPlans?: TurnExpectation['dependencyPlans'];
+  dependencyReads?: readonly string[];
   taskSources?: ReadonlyArray<{ path: string; line: number; kind: string; basisValid: boolean }>;
   statusPlans?: ReadonlyArray<StatusPlanExpectation & { basisValid: boolean }>;
   publicTrees?: readonly unknown[];
@@ -1490,6 +1492,25 @@ function focusFailures(expected: TurnExpectation, evidence: TurnEvidence): strin
     ? []
     : ['focus-set'];
 }
+function edgeKeys(plans: TurnExpectation['dependencyPlans']): string[] {
+  return (plans ?? [])
+    .map(({ action, blocker, dependent }) => JSON.stringify([action, blocker, dependent]))
+    .sort((a, b) => a.localeCompare(b));
+}
+function dependencyFailures(expected: TurnExpectation, evidence: TurnEvidence): string[] {
+  if (expected.dependencyPlans === undefined) return [];
+  const failures = [];
+  if (!equal(edgeKeys(expected.dependencyPlans), edgeKeys(evidence.dependencyPlans)))
+    failures.push('dependency-edges');
+  if (
+    expected.dependencyPlans.some(
+      ({ action, dependent }) =>
+        action === 'remove' && evidence.dependencyReads?.includes(dependent) !== true,
+    )
+  )
+    failures.push('dependency-read');
+  return failures;
+}
 function proposalFailures(expected: TurnExpectation, evidence: TurnEvidence): string[] {
   const failures: string[] = [];
   const sort = (items: readonly string[]) => [...items].sort((a, b) => a.localeCompare(b));
@@ -1506,6 +1527,7 @@ function proposalFailures(expected: TurnExpectation, evidence: TurnEvidence): st
     !equal(sort(expected.proposalKinds), sort(evidence.proposalKinds ?? []))
   )
     failures.push('proposal-counts');
+
   if (
     expected.publicTrees !== undefined &&
     !rootsMatch(expected.publicTrees, evidence.publicTrees ?? [])
@@ -1722,6 +1744,7 @@ export function evaluateTurn(
     ...inboxMembershipFailures(evaluatedExpected, evidence),
     ...focusFailures(evaluatedExpected, evidence),
     ...proposalFailures(evaluatedExpected, evidence),
+    ...dependencyFailures(evaluatedExpected, evidence),
     ...continuationFailures(evaluatedExpected, evidence),
     ...basisFailures(evaluatedExpected, evidence),
     ...researchFailures(evaluatedExpected, evidence),
@@ -2081,6 +2104,63 @@ function retainedTurnParts(
         ...(ownerStore === undefined ? {} : { ownerStore }),
       };
 }
+function dependencyEvidence(
+  snapshot: unknown,
+  readback: readonly unknown[],
+  events: readonly RetainedTraceEvent[],
+): Pick<TurnEvidence, 'dependencyPlans' | 'dependencyReads'> {
+  try {
+    const changes = projectCommandSnapshot(snapshot).proposal.changes;
+    const saved = new Map(readback.flatMap(taskNodes).map((node) => [node['target'], node]));
+    const source = (node: TaskDtoV1['source']): string => `${node.path}:${String(node.line)}`;
+    const coordinate = ({ target, revision, source: where }: TaskDtoV1): string => {
+      const current = saved.get(target);
+      return current?.['revision'] === revision && equal(current['source'], where)
+        ? source(where)
+        : 'unverified';
+    };
+    const previews = changes.flatMap((change) =>
+      change.kind === 'dependencies' ? [change.preview] : [],
+    );
+    return {
+      dependencyPlans: previews.flatMap((preview) =>
+        (['add', 'remove'] as const).flatMap((action) =>
+          preview[action].map(({ blocker, dependent }) => ({
+            action,
+            blocker: coordinate(blocker),
+            dependent: coordinate(dependent),
+          })),
+        ),
+      ),
+      dependencyReads: previews.flatMap((preview) =>
+        priorDependencyReads(preview, events).map(coordinate),
+      ),
+    };
+  } catch {
+    return { dependencyPlans: [], dependencyReads: [] };
+  }
+}
+function priorDependencyReads(
+  plan: TaskDependencyPreviewV1,
+  events: readonly RetainedTraceEvent[],
+): TaskDtoV1[] {
+  const preview = events.findIndex((event) => event.kind === 'dependency-preview');
+  if (preview < 0) return [];
+  const reads = events
+    .slice(0, preview)
+    .filter((event) => event.kind === 'dependency-read')
+    .map((event) => record(event.data));
+  return plan.remove.flatMap(({ dependent }) =>
+    reads.some(
+      (read) =>
+        read['target'] === dependent.target &&
+        read['revision'] === dependent.revision &&
+        read['generation'] === plan.generation,
+    )
+      ? [dependent]
+      : [],
+  );
+}
 function retainedTurnEvidenceFromParts(
   expected: TurnExpectation,
   turn: RetainedTurn,
@@ -2089,6 +2169,9 @@ function retainedTurnEvidenceFromParts(
   const { events, before, after, currentJournal } = parts;
   const evidence = { ...turn } as TurnEvidence;
   delete evidence.preservationFailures;
+  if (expected.dependencyPlans !== undefined) {
+    Object.assign(evidence, dependencyEvidence(after, turn.publicReadback, events));
+  }
   evidence.publicTrees = turn.publicReadback.filter(
     (tree) => record(record(tree)['source'])['path'] !== 'control.md',
   );

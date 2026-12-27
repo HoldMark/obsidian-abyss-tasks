@@ -1,4 +1,5 @@
 import { setIcon, type Component } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { ProjectCellChange, ProjectEditResult } from '../../projects/projectEdits';
 import {
   findProjectFieldById,
@@ -15,6 +16,7 @@ import type { ProjectKanbanSettings } from '../../projects/projectKanbanSettings
 import { projectProgress, type ProjectTableGroup } from '../../projects/projectTableModel';
 import type { Project } from '../../projects/types';
 import { isRealmHTMLElement, isRealmNode } from '../../ui/domRealm';
+import { groupCountText } from '../../ui/groupCount';
 import {
   projectKanbanCardFields,
   projectKanbanCardKey,
@@ -225,7 +227,7 @@ export class ProjectsKanbanView<
     this.root = host.createDiv({ cls: 'abyss-project-kanban', attr: { tabindex: '-1' } });
     const surfaceName = this.root.createSpan({
       cls: 'abyss-sr-only',
-      text: 'Project Kanban board',
+      text: uiText('projectKanbanBoard'),
     });
     surfaceName.id = `abyss-project-kanban-surface-${String(++kanbanSurfaceAccessibilitySequence)}`;
     this.scroll = this.root.createDiv({
@@ -400,7 +402,8 @@ export class ProjectsKanbanView<
     target: ProjectKanbanDropTarget,
   ): ProjectKanbanDropPlan {
     const project = this.context_abyssPrivate.projectSnapshot(source.projectPath);
-    if (project === undefined) return { allowed: false, message: 'Project is no longer available' };
+    if (project === undefined)
+      return { allowed: false, message: uiText('projectIsNoLongerAvailable') };
     return planProjectKanbanDrop({
       ...this.context_abyssPrivate.modelInput(),
       project,
@@ -835,7 +838,10 @@ export class ProjectsKanbanView<
     column.label.setText(model.status.label);
     column.count.setText(String(model.uniqueVisibleCount));
     column.create.hidden = model.status.statusId === null;
-    column.create.setAttribute('aria-label', `Create project in ${model.status.label}`);
+    column.create.setAttribute(
+      'aria-label',
+      uiText('createProjectInValue', { label: model.status.label }),
+    );
     column.marker.style.removeProperty('background-color');
     if (model.status.color !== undefined) column.marker.style.backgroundColor = model.status.color;
     const collapsed = this.context_abyssPrivate.settings().collapsedColumns.includes(key);
@@ -847,7 +853,7 @@ export class ProjectsKanbanView<
     );
     column.collapse.setAttribute(
       'aria-label',
-      `${collapsed ? 'Expand' : 'Collapse'} ${model.status.label}`,
+      `${collapsed ? uiText('expand') : uiText('collapse')} ${model.status.label}`,
     );
     column.collapse.empty();
     setIcon(column.collapse, collapsed ? 'chevron-right' : 'chevron-left');
@@ -1197,7 +1203,7 @@ export class ProjectsKanbanView<
     setIcon(group.chevron, collapsed ? 'chevron-right' : 'chevron-down');
     if (grouped)
       this.context_abyssPrivate.renderGroupContent(group.marker, group.label, model, markdown);
-    group.count.setText(String(model.projects.length));
+    group.count.setText(groupCountText(model.projects.length));
     group.body.hidden = collapsed;
     return collapsed;
   }

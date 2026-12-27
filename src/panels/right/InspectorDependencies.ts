@@ -1,5 +1,6 @@
-import { setIcon, setTooltip } from 'obsidian';
+import { setIcon } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
   sameTaskNodeRef,
@@ -18,6 +19,7 @@ import {
   type DependencySearchHandle,
 } from '../../ui/dependencySearch';
 import type { InlineUndoPosition } from '../../ui/inlineTaskUndo';
+import { inspectorDependencyRow, inspectorDependencyTitle } from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import type { LocalSearchScopeHost } from '../../ui/localSearchKeys';
 import { runAsyncAction } from '../../ui/runAsyncAction';
@@ -54,6 +56,7 @@ interface InspectorDependenciesOptions {
     readonly root: () => HTMLElement;
     readonly mounted: () => boolean;
     readonly dependencyTask: (stack?: readonly TaskLike[]) => TaskLike | undefined;
+    readonly preview: () => { task: TaskLike; dependencies: TaskDependencyProjection } | undefined;
     readonly isBlocked: (task: TaskLike) => boolean;
     readonly detachUndo: () => void;
     readonly renderUndo: () => void;
@@ -83,6 +86,15 @@ interface DependencyDisclosureState {
 
 function dependencyAddSelector(direction: DependencyDirection): string {
   return `[data-dependency-direction="${direction}"] .abyss-dep-add`;
+}
+
+/** Saved tasks always show both sections; a creation preview shows them only once linked. */
+function dependencySectionDirections(
+  projection: TaskDependencyProjection,
+  preview: boolean,
+): readonly DependencyDirection[] {
+  const linked = projection.blockedBy.length > 0 || projection.blocks.length > 0;
+  return !preview || linked ? ['blocked-by', 'blocks'] : [];
 }
 
 interface DependencySectionInputs {
@@ -248,12 +260,13 @@ export class InspectorDependencies {
   }
 
   #sectionInputs(): DependencySectionInputs | undefined {
-    const task = this.#host.dependencyTask();
+    const preview = this.#host.preview();
+    const task = preview?.task ?? this.#host.dependencyTask();
     if (task === undefined) return undefined;
     const current = taskNodeRef(task);
-    const projection = this.#queries?.dependencies(current);
+    const projection = preview?.dependencies ?? this.#queries?.dependencies(current);
     if (projection === undefined) return undefined;
-    const directions = ['blocked-by', 'blocks'] as const;
+    const directions = dependencySectionDirections(projection, preview !== undefined);
     const key = JSON.stringify([
       this.#referenceKey(current),
       directions,
@@ -322,7 +335,11 @@ export class InspectorDependencies {
       cls: 'abyss-right-section-header abyss-dep-section-toggle',
       attr: {
         type: 'button',
-        'aria-label': `${label}: ${done.length} of ${relations.length} done`,
+        'aria-label': uiText('dependencySectionProgress', {
+          label,
+          done: done.length,
+          total: relations.length,
+        }),
       },
     });
     toggle.createSpan({ cls: 'abyss-dep-section-chevron', attr: { 'aria-hidden': 'true' } });
@@ -342,12 +359,12 @@ export class InspectorDependencies {
       cls: 'abyss-subtask-add-row abyss-dep-add',
       attr: {
         type: 'button',
-        'aria-label': `Add dependency: ${dependencyDirectionLabel(direction)}`,
+        'aria-label': uiText('addDependencyValue', { value: dependencyDirectionLabel(direction) }),
         'aria-haspopup': 'dialog',
       },
     });
     add.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    add.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add dependency' });
+    add.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addDependency') });
     add.addEventListener('click', () => {
       this.showSearch(direction);
     });
@@ -437,7 +454,7 @@ export class InspectorDependencies {
       if (command !== undefined && this.#dependencyDropAllowed(command)) {
         event.preventDefault();
         event.stopPropagation();
-        runAsyncAction(this.#commitDependencyDrop(command), 'Could not update dependency');
+        runAsyncAction(this.#commitDependencyDrop(command), uiText('couldNotUpdateDependency'));
       }
       if (this.#state.get('draggingTaskNode') !== null) this.#state.set('draggingTaskNode', null);
     });
@@ -467,10 +484,7 @@ export class InspectorDependencies {
     current: TaskNodeRef,
   ): void {
     const presentation = dependencyRelationPresentation(relation);
-    const row = container.createDiv({
-      cls: `abyss-subtask-row abyss-dep-row${presentation.unavailable ? ' is-unavailable' : ''}`,
-      attr: { 'data-state': presentation.state },
-    });
+    const row = inspectorDependencyRow(container, presentation.state, presentation.unavailable);
     if (relation.type === 'resolved') {
       this.#bindRelationDrag(row, relation, direction, current);
       renderStatusMarker(row, {
@@ -490,14 +504,7 @@ export class InspectorDependencies {
           this.#host.root().querySelector<HTMLElement>('.abyss-inspector-back')?.focus();
       });
     }
-    const title = row.createEl(relation.type === 'resolved' ? 'button' : 'span', {
-      cls: `abyss-subtask-label abyss-dep-title${presentation.done ? ' is-done' : ''}`,
-      text: presentation.title,
-      attr: {
-        ...(relation.type === 'resolved' ? { type: 'button' } : {}),
-      },
-    });
-    setTooltip(title, presentation.title);
+    inspectorDependencyTitle(row, presentation, relation.type === 'resolved' ? 'button' : 'span');
     if (presentation.unavailable)
       row.createSpan({
         cls: 'abyss-dep-id',
@@ -512,7 +519,7 @@ export class InspectorDependencies {
       {
         label: presentation.removeLabel,
         title: presentation.removeLabel,
-        failure: 'Could not remove dependency',
+        failure: uiText('couldNotRemoveDependency'),
       },
       () =>
         this.#commands.executeDependencyCommand(
@@ -602,13 +609,13 @@ export class InspectorDependencies {
       selectExisting: async (option, chosen) => {
         const current = this.#host.dependencyTask();
         if (current === undefined)
-          return { type: 'validation-error', message: 'The current task is no longer available.' };
+          return { type: 'validation-error', message: uiText('theCurrentTaskIsNoLongerAvailable') };
         const eligibility =
           chosen === 'blocked-by'
             ? this.#queries?.dependencyEligibility(option.task.target, taskNodeRef(current))
             : this.#queries?.dependencyEligibility(taskNodeRef(current), option.task.target);
         if (eligibility?.type !== 'allowed')
-          return { type: 'validation-error', message: 'Task changed. Select again or edit text.' };
+          return { type: 'validation-error', message: uiText('taskChangedSelectAgainOrEditText') };
         const committed = await this.#commands.executeDependencyCommand({
           type: 'add-dependency',
           blocker: chosen === 'blocked-by' ? option.task.target : taskNodeRef(current),

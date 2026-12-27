@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from 'vitest';
 import type { ApiResultV1, TasksApiV1 } from '../api';
 import { canonicalCommandPlan, canonicalCommandTree } from '../src/ai/commandReads';
-import { sameReviewedContent } from '../src/ai/commandSchemas';
 import { CommandSession } from '../src/ai/CommandSession';
 import { CommandSessionStore } from '../src/ai/CommandSessionStore';
 import type { CommandAgentPort, CommandSessionSnapshot } from '../src/ai/commandTypes';
+import { sameReviewedContent } from '../src/apiClient/taskContent';
 import { deferred, expectDefined } from './helpers';
 import { commandSessionStorage } from './support/commandSessionStorage';
 import { publicApiHarness, type PublicApiHarness } from './support/publicApiHarness';
@@ -196,6 +196,7 @@ it('cancels selected preparation without admitting a write or replacing the stop
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Stopped. Your draft is retained.',
+    ref: { key: 'stopped' },
   });
   expect(h.session.snapshot().journal).toHaveLength(0);
   expect(await h.read('a.md')).toBe('- [ ] Existing\n');
@@ -1733,6 +1734,7 @@ it('only an accepted discard acknowledges the new session and later feedback rep
   expect(h.session.snapshot().status).toEqual({
     kind: 'ready',
     message: 'Draft discarded. Ready to continue.',
+    ref: { key: 'draftDiscardedReady' },
   });
   expect(h.session.snapshot().proposal.changes).toEqual([]);
   expect(h.session.snapshot().recoveryEvidence?.discarded).not.toBe(true);

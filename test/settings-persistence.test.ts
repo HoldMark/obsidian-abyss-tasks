@@ -170,6 +170,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
               futureBoard: true,
             },
             timeline: { ...defaultTaskTimelineSettings(), hiddenStatuses: ['status-1'] },
+            canvas: { hiddenStatuses: ['status-1', 'status-2'] },
           },
         },
         projects: { table, kanban, timeline, futureProject: 'kept' },
@@ -187,6 +188,7 @@ describe('SettingsPersistenceCoordinator migration', () => {
       filters: [],
       kanban: { hiddenStatuses: [], collapsedColumns: [] },
       timeline: { hiddenStatuses: [] },
+      canvas: { hiddenStatuses: ['status-2'] },
     });
     expect(loaded.settings.projects.kanban).toMatchObject({
       hiddenStatuses: [],
@@ -1222,6 +1224,32 @@ describe('SettingsPersistenceCoordinator migration', () => {
     expect(port.writes).toEqual(['data.json']);
   });
 
+  it('loads marked views with one adapter read and no existence probe', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        sectionCollapse: { pinned: true, projects: false, tags: true },
+      }),
+    );
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.sectionCollapse.tags).toBe(true);
+    expect(port.state.read).toHaveBeenCalledExactlyOnceWith(STATE_PATH);
+    expect(port.state.exists).not.toHaveBeenCalled();
+    expect(port.writes).toEqual([]);
+  });
+
+  it('suspends writes if the host cannot establish whether marked state is missing', async () => {
+    const port = memoryPort(markedStatic(), undefined);
+    vi.mocked(port.state.exists).mockRejectedValue(new Error('offline'));
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const loaded = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.issues).toHaveLength(1);
+    await expect(coordinator.saveViewState(loaded.settings)).rejects.toBeInstanceOf(
+      ViewStateWritesSuspendedError,
+    );
+    expect(port.writes).toEqual([]);
+  });
+
   it('treats an adapter read failure as unreadable state rather than absence', async () => {
     const port = memoryPort(markedStatic(), stateEnvelope());
     port.state.read = vi.fn().mockRejectedValue(new Error('permission denied'));
@@ -1425,6 +1453,275 @@ describe('SettingsPersistenceCoordinator migration', () => {
   });
 });
 
+describe('portable desktop MCP preferences', () => {
+  const enabled = { enabled: true, port: 27124, authorization: true };
+  const disabled = { enabled: false, port: 29000, authorization: false };
+
+  it('keeps a synced desktop policy on a phone view save and rejects stale policy edits', async () => {
+    const port = memoryPort(markedStatic(), {
+      ...stateEnvelope(),
+      mcp: { desktop: { ...enabled, authorization: false }, extra: 2 },
+    });
+    const phone = new SettingsPersistenceCoordinator(port);
+    const desktop = new SettingsPersistenceCoordinator(port);
+    const { settings } = await phone.loadSettings(DEFAULT_SETTINGS);
+    await desktop.loadSettings(DEFAULT_SETTINGS);
+    await desktop.saveDesktopMcp(disabled);
+    settings.sectionCollapse.tags = true;
+    await phone.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      mcp: { desktop: disabled, extra: 2 },
+      views: { sectionCollapse: { tags: true } },
+    });
+    await expect(phone.saveDesktopMcp({ ...enabled, port: 31111 })).rejects.toThrow(/reload/iu);
+    await desktop.saveDesktopMcp(enabled);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      mcp: { desktop: enabled },
+      views: { sectionCollapse: { tags: true } },
+    });
+  });
+
+  it('honors deletion of synced preferences and stops on a newly incompatible envelope', async () => {
+    const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: enabled } });
+    const local = new SettingsPersistenceCoordinator(port);
+    const { settings } = await local.loadSettings(DEFAULT_SETTINGS);
+    port.stateText = JSON.stringify({ ...stateEnvelope(), remote: 3 });
+    settings.sectionCollapse.tags = true;
+    await local.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).not.toHaveProperty('mcp');
+    expect(JSON.parse(expectDefined(port.stateText))).toHaveProperty('remote', 3);
+    const newer = JSON.stringify({ schemaVersion: 99, views: {} });
+    port.stateText = newer;
+    settings.sectionCollapse.tags = false;
+    await expect(local.saveViewState(settings)).rejects.toThrow();
+    await expect(local.saveDesktopMcp(disabled)).rejects.toThrow();
+    expect(port.stateText).toBe(newer);
+  });
+
+  it('keeps preferences in state.json and preserves other platforms, extensions and views', async () => {
+    const stored = {
+      ...stateEnvelope({ futureView: { keep: true } }),
+      mcp: { desktop: { ...disabled, extension: 4 }, mobile: { enabled: false }, future: 5 },
+      recovery: { original: 6 },
+    };
+    const port = memoryPort(markedStatic(), stored);
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(coordinator.readDesktopMcp()).toEqual(disabled);
+    const submitted = { ...enabled, token: 'private', journal: ['device-only'] };
+    const saving = coordinator.saveDesktopMcp(submitted);
+    submitted.port = 12345;
+    await saving;
+    expect(JSON.parse(expectDefined(port.stateText))).toEqual({
+      ...stored,
+      mcp: { ...stored.mcp, desktop: { ...enabled, extension: 4 } },
+    });
+    settings.taskPrefix = '#test';
+    await coordinator.saveSettings(settings);
+    expect(port.staticData).not.toHaveProperty('mcp');
+    const reloaded = new SettingsPersistenceCoordinator(port);
+    await reloaded.loadSettings(DEFAULT_SETTINGS);
+    expect(reloaded.readDesktopMcp()).toEqual(enabled);
+  });
+
+  it.each([1, 2])('does not upgrade schema %i with a desktop-only write', async (schemaVersion) => {
+    const original = { schemaVersion, views: { future: 8 } };
+    const port = memoryPort(
+      { ...markedStatic(), savedViewStateSchemaVersion: schemaVersion },
+      original,
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(coordinator.readDesktopMcp()).toBeUndefined();
+    await coordinator.saveDesktopMcp(enabled);
+    expect(JSON.parse(expectDefined(port.stateText))).toEqual({
+      ...original,
+      mcp: { desktop: enabled },
+    });
+    expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: schemaVersion });
+    await coordinator.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      schemaVersion: 3,
+      views: { future: 8 },
+      mcp: { desktop: enabled },
+    });
+    expect(port.staticData).toMatchObject({ savedViewStateSchemaVersion: 3 });
+  });
+
+  it('keeps queued views and desktop writes in order when recreating missing state', async () => {
+    const port = memoryPort(markedStatic(), undefined);
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(coordinator.readDesktopMcp()).toBeUndefined();
+    const first = coordinator.saveDesktopMcp(enabled);
+    settings.sectionCollapse.tags = true;
+    const view = coordinator.saveViewState(settings);
+    const last = coordinator.saveDesktopMcp(disabled);
+    await Promise.all([first, view, last]);
+    const reloaded = new SettingsPersistenceCoordinator(port);
+    const loaded = await reloaded.loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.sectionCollapse.tags).toBe(true);
+    expect(reloaded.readDesktopMcp()).toEqual(disabled);
+  });
+
+  it.each(['write', 'verify', 'success'])(
+    'merges only confirmed desktop changes into a queued view save (%s)',
+    async (mode) => {
+      const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: disabled } });
+      const coordinator = new SettingsPersistenceCoordinator(port);
+      const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+      if (mode === 'write') vi.mocked(port.state.write).mockRejectedValueOnce(new Error('disk'));
+      if (mode === 'verify')
+        vi.mocked(port.state.read)
+          .mockResolvedValueOnce(expectDefined(port.stateText))
+          .mockResolvedValueOnce('unexpected');
+      const saving = coordinator.saveDesktopMcp(enabled);
+      settings.sectionCollapse.pinned = true;
+      const view = coordinator.saveViewState(settings);
+      if (mode === 'success') await saving;
+      else await expect(saving).rejects.toThrow();
+      await view;
+      const expected = mode === 'success' ? enabled : disabled;
+      expect(coordinator.readDesktopMcp()).toEqual(expected);
+      expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+        mcp: { desktop: expected },
+        views: { sectionCollapse: { pinned: true } },
+      });
+    },
+  );
+
+  it('does not commit an earlier failed view draft while saving a desktop preference', async () => {
+    const port = memoryPort(markedStatic(), stateEnvelope());
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    settings.sectionCollapse.tags = true;
+    vi.mocked(port.state.write).mockRejectedValueOnce(new Error('disk'));
+    const view = coordinator.saveViewState(settings);
+    const saving = coordinator.saveDesktopMcp(enabled);
+    await expect(view).rejects.toThrow('disk');
+    await saving;
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      mcp: { desktop: enabled },
+      views: { sectionCollapse: { tags: false } },
+    });
+  });
+
+  it('does not deduplicate against unverified state bytes after a failed enable', async () => {
+    const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: disabled } });
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    vi.mocked(port.state.read)
+      .mockResolvedValueOnce(expectDefined(port.stateText))
+      .mockRejectedValueOnce(new Error('readback unavailable'));
+    const saving = coordinator.saveDesktopMcp(enabled);
+    const sameView = coordinator.saveViewState(settings);
+    await expect(saving).rejects.toThrow('readback unavailable');
+    await sameView;
+    const reloaded = new SettingsPersistenceCoordinator(port);
+    await reloaded.loadSettings(DEFAULT_SETTINGS);
+    expect(reloaded.readDesktopMcp()).toEqual(disabled);
+  });
+
+  it.each([true, false])(
+    'recovers after both verification reads fail, respecting sync (%s)',
+    async (sync) => {
+      const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: disabled } });
+      const coordinator = new SettingsPersistenceCoordinator(port);
+      const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+      vi.mocked(port.state.read)
+        .mockResolvedValueOnce(expectDefined(port.stateText))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(new Error('offline'));
+      await expect(
+        coordinator.saveDesktopMcp({ ...enabled, authorization: false }),
+      ).rejects.toThrow('offline');
+      expect(coordinator.readDesktopMcp()).toEqual(disabled);
+      if (sync) port.stateText = JSON.stringify({ ...stateEnvelope(), mcp: { desktop: enabled } });
+      settings.sectionCollapse.tags = true;
+      await coordinator.saveViewState(settings);
+      expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+        mcp: { desktop: sync ? enabled : disabled },
+        views: { sectionCollapse: { tags: true } },
+      });
+    },
+  );
+
+  it('restores the prior authorization policy after a lost write acknowledgement', async () => {
+    const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp: { desktop: enabled } });
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const original = port.stateText;
+    vi.mocked(port.state.write).mockImplementationOnce(async (_path, data) => {
+      port.stateText = data;
+      throw new Error('lost acknowledgement');
+    });
+    await expect(coordinator.saveDesktopMcp({ ...enabled, authorization: false })).rejects.toThrow(
+      'lost acknowledgement',
+    );
+    expect(port.stateText).toBe(original);
+    const reloaded = new SettingsPersistenceCoordinator(port);
+    await reloaded.loadSettings(DEFAULT_SETTINGS);
+    expect(reloaded.readDesktopMcp()).toEqual(enabled);
+  });
+
+  it('leaves different bytes intact if verification finds an external update', async () => {
+    const port = memoryPort(markedStatic(), stateEnvelope());
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const external = JSON.stringify({ ...stateEnvelope(), remote: true });
+    vi.mocked(port.state.write).mockImplementationOnce(async () => {
+      port.stateText = external;
+    });
+    await expect(coordinator.saveDesktopMcp(enabled)).rejects.toThrow(/verify/u);
+    expect(port.stateText).toBe(external);
+    expect(coordinator.readDesktopMcp()).toBeUndefined();
+  });
+
+  it.each([80, 27124.5, 65536])(
+    'rejects invalid ports without touching state (%s)',
+    async (portNumber) => {
+      const port = memoryPort(markedStatic(), stateEnvelope());
+      const coordinator = new SettingsPersistenceCoordinator(port);
+      await coordinator.loadSettings(DEFAULT_SETTINGS);
+      await expect(coordinator.saveDesktopMcp({ ...enabled, port: portNumber })).rejects.toThrow();
+      expect(coordinator.readDesktopMcp()).toBeUndefined();
+      expect(port.writes).toEqual([]);
+    },
+  );
+
+  it.each([
+    null,
+    'bad',
+    { desktop: null },
+    { desktop: { enabled: true, port: 5555 } },
+    { desktop: { ...enabled, port: 80 } },
+  ])('refuses a malformed MCP section without clobbering it on a view write (%j)', async (mcp) => {
+    const port = memoryPort(markedStatic(), { ...stateEnvelope(), mcp });
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(() => coordinator.readDesktopMcp()).toThrow(/MCP/u);
+    await expect(coordinator.saveDesktopMcp(enabled)).rejects.toThrow(/MCP/u);
+    settings.sectionCollapse.tags = true;
+    await coordinator.saveViewState(settings);
+    expect(JSON.parse(expectDefined(port.stateText))).toHaveProperty('mcp', mcp);
+  });
+
+  it.each(['{bad', '{"schemaVersion":4,"views":{}}'])(
+    'blocks desktop fallback and updates when state is unavailable (%s)',
+    async (text) => {
+      const port = memoryPort(markedStatic(), undefined);
+      port.stateText = text;
+      const coordinator = new SettingsPersistenceCoordinator(port);
+      await coordinator.loadSettings(DEFAULT_SETTINGS);
+      expect(() => coordinator.readDesktopMcp()).toThrow(ViewStateWritesSuspendedError);
+      await expect(coordinator.saveDesktopMcp(enabled)).rejects.toThrow(
+        ViewStateWritesSuspendedError,
+      );
+      expect(port.stateText).toBe(text);
+    },
+  );
+});
+
 describe('SettingsPersistenceCoordinator write queue', () => {
   it('captures detached state snapshots and writes concurrent revisions in order', async () => {
     const port = memoryPort(markedStatic(), stateEnvelope());
@@ -1447,9 +1744,9 @@ describe('SettingsPersistenceCoordinator write queue', () => {
     const first = coordinator.saveViewState(settings);
     settings.projects.table.groupBy = 'end';
     const second = coordinator.saveViewState(settings);
-    await Promise.resolve();
-
-    expect(written).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(written).toHaveLength(1);
+    });
     releaseFirst?.();
     await Promise.all([first, second]);
     expect(
@@ -1545,6 +1842,9 @@ describe('complete known settings ownership', () => {
     // retaining the minimum target and the exact accepting/rejecting settings check below.
     lib: ['lib.es2021.d.ts', 'lib.dom.d.ts', 'lib.es2022.intl.d.ts'],
     module: ts.ModuleKind.ESNext,
+    // Match tsconfig when the locale registry is also loaded by Node's architecture check.
+    noEmit: true,
+    allowImportingTsExtensions: true,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     strict: true,
     skipLibCheck: true,
@@ -2170,6 +2470,7 @@ describe('saved filter compatibility', () => {
         port.state.read = vi
           .fn()
           .mockImplementationOnce(read)
+          .mockImplementationOnce(read)
           .mockResolvedValueOnce('mismatch')
           .mockImplementation(read);
       if (failure === 'static')
@@ -2722,6 +3023,200 @@ describe('Tasks Kanban saved view compatibility', () => {
           listViewStates: { today: { kanban: { sortBy: 42, descriptionLines: 99 } } },
         },
       },
+    });
+  });
+});
+
+describe('Tasks Canvas saved view compatibility', () => {
+  it('round trips the viewport through view saves and recovers bad coordinates independently', async () => {
+    const invalid = { centerX: 30, centerY: -10, scale: 0 };
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: { view: 'canvas', canvasViewport: { ...invalid, scale: 1, future: 'keep' } },
+          inbox: { view: 'canvas', canvasViewport: invalid },
+          upcoming: { view: 'list' },
+        },
+      }),
+    );
+    const owner = new SettingsPersistenceCoordinator(port);
+    const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+    const views = expectDefined(settings.listViewStates);
+    const today = expectDefined(views['today']);
+    expect(today.canvasViewport).toEqual({ ...invalid, scale: 1 });
+    expect(views['inbox']?.canvasViewport).toBeUndefined();
+    expect(views['inbox']?.view).toBe('canvas');
+    expect(views['upcoming']?.canvasViewport).toBeUndefined();
+    const position = { centerX: -26.5, centerY: 302, scale: 1.2 };
+    today.canvasViewport = position;
+    const original = port.stateText;
+    await owner.saveSettings(settings);
+    expect(port.stateText).toBe(original);
+    await owner.saveViewState(settings);
+    expect(savedTagViews(port)['today']).toMatchObject({
+      canvasViewport: { ...position, future: 'keep' },
+    });
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      recovery: { malformedViews: { listViewStates: { inbox: { canvasViewport: invalid } } } },
+    });
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.listViewStates?.['today']?.canvasViewport).toEqual(position);
+  });
+  it('loads legacy tray visibility and round-trips the per-view tray filter and height', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: { view: 'canvas', canvas: { showUnlinked: true, future: 'keep' } },
+          inbox: { view: 'canvas', canvas: { showUnlinked: false } },
+        },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings, notices } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(notices).toEqual([]);
+    const canvas = expectDefined(settings.listViewStates?.['today']?.canvas);
+    expect(canvas).toMatchObject({ showUnlinked: true, unlinkedFilter: 'active', unlinkedRows: 1 });
+    for (const [unlinkedFilter, unlinkedRows] of [
+      ['all', 2],
+      ['active', 1],
+    ] as const) {
+      Object.assign(canvas, { unlinkedFilter, unlinkedRows });
+      await coordinator.saveViewState(settings);
+      const { settings: loaded } = await new SettingsPersistenceCoordinator(port).loadSettings(
+        DEFAULT_SETTINGS,
+      );
+      expect(loaded.listViewStates?.['today']?.canvas).toMatchObject({
+        unlinkedFilter,
+        unlinkedRows,
+      });
+      expect(loaded.listViewStates?.['inbox']?.canvas?.showUnlinked).toBe(false);
+      expect(savedTagViews(port)['today']).toMatchObject({
+        canvas: { future: 'keep', showUnlinked: true },
+      });
+    }
+  });
+  it('saves Canvas changes only with the view and preserves inactive layouts and extensions', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: {
+          today: {
+            groupBy: 'tag',
+            sortBy: { field: 'title', dir: 'desc' },
+            view: 'canvas',
+            kanban: { descriptionLines: 0 },
+            timeline: { scale: 'week' },
+            canvas: {
+              hiddenStatuses: ['status-3'],
+              descriptionLines: 'full',
+              showMetadata: false,
+              showGrid: false,
+              sortBy: { field: 'date', dir: 'asc', futureSort: 7 },
+              futureCanvas: { keep: true },
+            },
+          },
+          inbox: { view: 'list' },
+        },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings, notices } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    expect(notices).toEqual([]);
+    const today = expectDefined(settings.listViewStates?.['today']);
+    expect(today.canvas).toEqual({
+      hiddenStatuses: ['status-3'],
+      descriptionLines: 'full',
+      showMetadata: false,
+      showGrid: false,
+      showUnlinked: true,
+      unlinkedFilter: 'active',
+      unlinkedRows: 1,
+      sortBy: { field: 'date', dir: 'asc' },
+    });
+    const canvas = expectDefined(today.canvas);
+    canvas.showUnlinked = false;
+    canvas.sortBy = { field: 'tracked', dir: 'desc' };
+    const initial = port.stateText;
+    await coordinator.saveSettings(settings);
+    expect(port.stateText).toBe(initial);
+    expect(port.staticData).not.toHaveProperty('listViewStates');
+    await coordinator.saveViewState(settings);
+    const saved = savedTagViews(port);
+    expect(saved['today']).toMatchObject({
+      view: 'canvas',
+      canvas: { sortBy: { futureSort: 7 }, futureCanvas: { keep: true } },
+    });
+    expect(saved['inbox']).not.toHaveProperty('canvas');
+    const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+    expect(loaded.settings.listViewStates?.['today']).toMatchObject({
+      view: 'canvas',
+      groupBy: 'tag',
+      sortBy: { field: 'title', dir: 'desc' },
+      kanban: { descriptionLines: 0 },
+      timeline: { scale: 'week' },
+      canvas: { showUnlinked: false, sortBy: { field: 'tracked', dir: 'desc' } },
+    });
+  });
+
+  it('remembers branch order independently of legacy field sorting', async () => {
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({
+        listViewStates: { today: { view: 'canvas', canvas: { showGrid: false, future: 'keep' } } },
+      }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const canvas = expectDefined(settings.listViewStates?.['today']?.canvas);
+    expect(canvas.branchOrder).toBe(true);
+    for (const branchOrder of [false, true]) {
+      canvas.branchOrder = branchOrder;
+      await coordinator.saveViewState(settings);
+      expect(savedTagViews(port)['today']).toMatchObject({
+        canvas: { branchOrder, future: 'keep' },
+      });
+      const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+      expect(loaded.settings.listViewStates?.['today']?.canvas?.branchOrder).toBe(branchOrder);
+    }
+  });
+
+  it('keeps malformed Canvas values for recovery and defaults only the invalid fields', async () => {
+    const canvas = {
+      unlinkedFilter: 'none',
+      unlinkedRows: 99,
+      showGrid: 1,
+      showUnlinked: false,
+      hiddenStatuses: [false, 'status-2', 'status-2'],
+      descriptionLines: 8,
+      sortBy: { field: 'unknown', dir: 'up' },
+    };
+    const port = memoryPort(
+      markedStatic(),
+      stateEnvelope({ listViewStates: { today: { view: 'canvas', groupBy: 'tag', canvas } } }),
+    );
+    const coordinator = new SettingsPersistenceCoordinator(port);
+    const { settings } = await coordinator.loadSettings(DEFAULT_SETTINGS);
+    const today = expectDefined(settings.listViewStates?.['today']);
+    expect(today).toMatchObject({
+      view: 'canvas',
+      groupBy: 'tag',
+      canvas: {
+        showGrid: true,
+        showUnlinked: false,
+        unlinkedFilter: 'active',
+        unlinkedRows: 1,
+        hiddenStatuses: ['status-2'],
+        descriptionLines: 1,
+        sortBy: { field: 'date', dir: 'asc' },
+      },
+    });
+    delete today.view;
+    await coordinator.saveViewState(settings);
+    expect(savedTagViews(port)['today']).not.toHaveProperty('view');
+    expect(JSON.parse(expectDefined(port.stateText))).toMatchObject({
+      recovery: { malformedViews: { listViewStates: { today: { canvas } } } },
     });
   });
 });
@@ -3465,4 +3960,71 @@ it('corrects an invalid model without replacing the selected billing provider or
   });
   expect(container.textContent).not.toContain('Provider settings need attention.');
   section.dispose();
+});
+
+it('keeps blocking options independent per layout, with all tasks visible in old views', async () => {
+  const port = memoryPort(
+    markedStatic(),
+    stateEnvelope({
+      listViewStates: {
+        today: { view: 'list', kanban: { future: 'ok' }, timeline: { scale: 'week' } },
+      },
+    }),
+  );
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  const today = expectDefined(settings.listViewStates?.['today']);
+  expect(today.dependencyFilter ?? 'all').toBe('all');
+  today.dependencyFilter = 'blocked';
+  expectDefined(today.kanban).dependencyFilter = 'unblocked';
+  expectDefined(today.timeline).dependencyFilter = 'blocked';
+  const initial = port.stateText;
+  await owner.saveSettings(settings);
+  expect(port.stateText).toBe(initial);
+  await owner.saveViewState(settings);
+  expect(savedTagViews(port)['today']).toMatchObject({ kanban: { future: 'ok' } });
+  const loaded = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(loaded.settings.listViewStates?.['today']).toMatchObject({
+    dependencyFilter: 'blocked',
+    kanban: { dependencyFilter: 'unblocked' },
+    timeline: { dependencyFilter: 'blocked' },
+  });
+});
+
+it('keeps interface and recognition language choices in data.json across upgrades', async () => {
+  const fresh = await new SettingsPersistenceCoordinator(memoryPort(null, undefined)).loadSettings(
+    DEFAULT_SETTINGS,
+  );
+  expect(fresh.settings).toMatchObject({ interfaceLanguage: 'auto', recognitionLanguages: ['en'] });
+  const port = memoryPort({ firstDayOfWeek: 2, extension: 123 }, undefined);
+  const owner = new SettingsPersistenceCoordinator(port);
+  const { settings } = await owner.loadSettings(DEFAULT_SETTINGS);
+  expect(settings.recognitionLanguages).toEqual(['en', 'ru']);
+  settings.interfaceLanguage = 'zh';
+  settings.recognitionLanguages = ['en', 'zh'];
+  await owner.saveSettings(settings);
+  expect(port.staticData).toMatchObject({
+    extension: 123,
+    interfaceLanguage: 'zh',
+    recognitionLanguages: ['en', 'zh'],
+  });
+  expect(port.stateText ?? '').not.toContain('recognitionLanguages');
+  const again = await new SettingsPersistenceCoordinator(port).loadSettings(DEFAULT_SETTINGS);
+  expect(again.settings.interfaceLanguage).toBe('zh');
+  expect(again.settings.recognitionLanguages).toEqual(['en', 'zh']);
+});
+
+it('normalizes duplicate language choices and ignores unknown persisted ids', async () => {
+  const port = memoryPort(
+    {
+      interfaceLanguage: 'constructor',
+      recognitionLanguages: ['zh', 'zh', '../outside', 'ru', 'auto', '__proto__', null],
+    },
+    undefined,
+  );
+  const { settings } = await new SettingsPersistenceCoordinator(port).loadSettings(
+    DEFAULT_SETTINGS,
+  );
+  expect(settings.interfaceLanguage).toBe('auto');
+  expect(settings.recognitionLanguages).toEqual(['en', 'ru', 'zh']);
 });

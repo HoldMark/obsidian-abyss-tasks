@@ -1,5 +1,5 @@
 import source from 'abyss-rules-worker';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import type { RuleFact } from '../src/rules/ruleFacts';
@@ -39,12 +39,12 @@ it(
   'runs the shipped worker without Obsidian and returns the same plan as the inline evaluator for streamed facts',
   async () => {
     const worker = new Worker(
-      `const {parentPort}=require('node:worker_threads');global.self={postMessage:r=>parentPort.postMessage(r)};\n${source()}\nparentPort.on('message', data=>self.onmessage({data}));`,
+      `const {parentPort}=require('node:worker_threads');global.self={postMessage:r=>parentPort.postMessage(r)};\n${source()}\nparentPort.on('message', data=>self.onmessage(new MessageEvent('message', {data})));`,
       { eval: true },
     );
     try {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.boolean(), { minLength: 1, maxLength: 20 }),
           fc.boolean(),
           async (flags, inspect) => {

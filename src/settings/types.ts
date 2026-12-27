@@ -1,3 +1,4 @@
+import type { InterfaceLanguage, LocaleId } from '../languages/LocaleService';
 import type { ProjectTableSettings } from '../projects/projectFields';
 import type { ProjectKanbanSettings, ProjectOverviewMode } from '../projects/projectKanbanSettings';
 import type {
@@ -5,6 +6,7 @@ import type {
   ProjectValuePresentation,
 } from '../projects/projectPropertyDefinitions';
 import type { ProjectTimelineSettings } from '../projects/projectTimelineSettings';
+import type { CanvasViewport, TaskCanvasSettings } from '../task-lists/taskCanvasSettings';
 import type { TaskKanbanSettings } from '../task-lists/taskKanbanSettings';
 import type { TaskTimelineSettings } from '../task-lists/taskTimelineSettings';
 import type { TaskPriority, TaskStatusType } from '../tasks/domain/types';
@@ -81,6 +83,8 @@ export interface ProjectsSettings {
 import type { TimeTrackingReminderInterval } from './timeTrackingReminderSettings';
 
 export interface CalendarSettings {
+  interfaceLanguage: InterfaceLanguage;
+  recognitionLanguages: LocaleId[];
   /** Preserved verbatim; each provider validates the preferences it uses before execution. */
   commandMode: unknown;
   firstDayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -155,8 +159,12 @@ export type PropertyFilter =
 
 export type TagPropertyFilter = Extract<PropertyFilter, { type: 'tag' | 'tag-exclude' }>;
 
+export type DependencyFilter = 'all' | 'blocked' | 'unblocked';
 export interface ListViewState {
-  view?: 'list' | 'kanban' | 'timeline';
+  dependencyFilter?: DependencyFilter;
+  view?: 'list' | 'kanban' | 'timeline' | 'canvas';
+  canvas?: TaskCanvasSettings;
+  canvasViewport?: CanvasViewport;
   timeline?: TaskTimelineSettings;
   kanban?: TaskKanbanSettings;
   groupBy: 'none' | 'date' | 'priority' | 'tag' | 'status' | 'source-note' | 'outgoing-link';

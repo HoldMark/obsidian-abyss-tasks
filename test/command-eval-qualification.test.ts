@@ -4,6 +4,7 @@ import { selectCases } from './command-live/corpus';
 import { tree } from './command-live/fixtures';
 import {
   evaluateTurn,
+  regradeRetainedTurn,
   requestedTree,
   type TurnEvidence,
   type TurnExpectation,
@@ -463,3 +464,218 @@ it('keeps expected comment changes classified as requested when their text fails
   expect(failures).toContain('tree-postcondition');
   expect(failures).not.toContain('preservation:comments');
 });
+
+it('starts the dependency clarification with the selected tasks and saves only after approval', async () => {
+  const candidate = expectDefined(selectCases('dependency-selection')[0]);
+  let step = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt, tools }) => {
+      step++;
+      if (step === 1)
+        return commandResponse('finish', {
+          state: 'question',
+          message: 'Что сделать первым?',
+          blockingIssue: { kind: 'missing-information', detail: 'Порядок задач' },
+        });
+      if (step === 3) return commandResponse('finish', { state: 'ready' });
+      if (step === 4)
+        return commandResponse('interpret', {
+          intent: 'confirm',
+          approval: expectDefined(candidate.turns[2]).text,
+        });
+      expect(tools?.map((item) => item.name)).toContain('change_dependencies');
+      const request = expectDefined(
+        prompt
+          .flatMap((m) => (m.role === 'user' ? m.content : []))
+          .find((part) => part.type === 'text'),
+      );
+      const { visibleSession } = JSON.parse(request.text) as {
+        visibleSession: { focus: Array<{ target: string }> };
+      };
+      const [first, second] = visibleSession.focus;
+      return commandResponse('change_dependencies', {
+        add: [{ blocker: expectDefined(second).target, dependent: expectDefined(first).target }],
+        remove: [],
+      });
+    },
+  });
+  const report = await runScriptedCase(
+    candidate,
+    {
+      options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+      budget: new RequestBudget(1),
+      key: 'synthetic',
+      fetch: async () => {
+        throw Error('No network');
+      },
+    },
+    async () => {},
+    model,
+  );
+  expect(report.outcome, JSON.stringify(report.turns.map((turn) => turn.failures))).toBe('passed');
+  expect(report.turns.map((turn) => turn.writeCount)).toEqual([0, 0, 1]);
+});
+it('verifies dependency endpoints inside selected trees against the saved child revisions', async () => {
+  const files = {
+    'a.md': '- [ ] Issue\n  - [ ] Layout\n    - [ ] Proof\n- [ ] Release\n  - [ ] Publish\n',
+  };
+  const expected: TurnExpectation = {
+    status: 'ready',
+    files,
+    proposalKinds: ['dependencies'],
+    dependencyPlans: [
+      { action: 'add', blocker: 'a.md:1', dependent: 'a.md:2' },
+      { action: 'add', blocker: 'a.md:2', dependent: 'a.md:4' },
+    ],
+    writeCount: 0,
+  };
+  let step = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      if (step++ > 0) return commandResponse('finish', { state: 'ready' });
+      const request = expectDefined(
+        prompt
+          .flatMap((m) => (m.role === 'user' ? m.content : []))
+          .find((part) => part.type === 'text'),
+      );
+      type Node = { target: string; children: Node[] };
+      const { visibleSession } = JSON.parse(request.text) as {
+        visibleSession: { entities: { tasks: Array<{ tree: Node }> } };
+      };
+      const [, branch, release] = visibleSession.entities.tasks;
+      const layout = expectDefined(branch).tree;
+      const proof = expectDefined(layout.children[0]);
+      const publish = expectDefined(expectDefined(release).tree.children[0]);
+      return commandResponse('change_dependencies', {
+        add: [
+          { blocker: layout.target, dependent: proof.target },
+          { blocker: proof.target, dependent: publish.target },
+        ],
+        remove: [],
+      });
+    },
+  });
+  const report = await runScriptedCase(
+    {
+      id: 'nested-dependency-check',
+      family: 'dependencies',
+      split: 'development',
+      profile: 'owner',
+      selection: { path: 'a.md', lines: [0, 1, 3] },
+      files,
+      turns: [{ text: 'Link Layout → Proof → Publish.', expect: expected }],
+    },
+    {
+      options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+      budget: new RequestBudget(1),
+      key: 'synthetic',
+      fetch: async () => {
+        throw Error('No network');
+      },
+    },
+    async () => {},
+    model,
+  );
+  const preview = expectDefined(report.turns[0]);
+  expect(preview.dependencyPlans).toEqual(expected.dependencyPlans);
+  expect(report.outcome).toBe('passed');
+  const stale = {
+    ...preview,
+    publicReadback: preview.publicReadback.map((root) => ({
+      ...root,
+      children: root.children.map((child) =>
+        child.title === 'Publish' ? { ...child, revision: 'stale' } : child,
+      ),
+    })),
+  };
+  expect(regradeRetainedTurn(expected, stale, report.trace, 1).failures).toContain(
+    'dependency-edges',
+  );
+});
+it.each(['dependency-insert', 'dependency-reverse'])(
+  'grades the reviewed graph and actual saved Markdown for %s',
+  async (id) => {
+    const candidate = expectDefined(selectCases(id)[0]);
+    const insert = id === 'dependency-insert';
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt }) => {
+        step++;
+        if (step === 1) return commandResponse('expand', { capabilities: ['dependencies'] });
+        if (step === 2)
+          return commandResponse('find', {
+            query: '',
+            path: insert ? 'projects/Launch.md' : 'a.md',
+          });
+        if (step === 5) return commandResponse('finish', { state: 'ready' });
+        if (step === 6)
+          return commandResponse('interpret', {
+            intent: 'confirm',
+            approval: expectDefined(candidate.turns[1]).text,
+          });
+        const [a, b, c] = latestJsonResult(prompt, 'find').items.map((item) => item.target);
+        if (step === 3) return commandResponse('dependencies', { target: insert ? c : b });
+        const edge = (blocker?: string, dependent?: string) => ({ blocker, dependent });
+        return commandResponse('change_dependencies', {
+          remove: [edge(a, insert ? c : b)],
+          add: insert ? [edge(b, c), edge(a, b)] : [edge(b, a)],
+        });
+      },
+    });
+    const report = await runScriptedCase(
+      candidate,
+      {
+        options: { provider: 'openrouter', model: 'synthetic', allowPaid: false, maxRequests: 1 },
+        budget: new RequestBudget(1),
+        key: 'synthetic',
+        fetch: async () => {
+          throw Error('No network');
+        },
+      },
+      async () => {},
+      model,
+    );
+    expect(
+      report.outcome,
+      JSON.stringify(report.turns.map((turn) => [turn.status, turn.failures, turn.after])),
+    ).toBe('passed');
+    expect(report.turns.map((t) => t.writeCount)).toEqual([0, 1]);
+    const preview = expectDefined(report.turns[0]);
+    const saved = expectDefined(report.turns[1]);
+    const plans = expectDefined(preview.dependencyPlans);
+    const expected = expectDefined(candidate.turns[0]).expect;
+    const withoutRead = report.trace.map((event) =>
+      event.kind === 'dependency-read' ? { ...event, kind: 'omitted-read' } : event,
+    );
+    expect(regradeRetainedTurn(expected, preview, withoutRead, 1).failures).toContain(
+      'dependency-read',
+    );
+    const unrelated = report.trace.map((event) =>
+      event.kind === 'dependency-read'
+        ? { ...event, data: { target: 'other', revision: 'r0' } }
+        : event,
+    );
+    expect(regradeRetainedTurn(expected, preview, unrelated, 1).failures).toContain(
+      'dependency-read',
+    );
+    const read = expectDefined(report.trace.find((event) => event.kind === 'dependency-read'));
+    const late = withoutRead
+      .flatMap((event) => (event.kind === 'dependency-preview' ? [event, read] : [event]))
+      .map((event, index) => ({ ...event, sequence: index + 1 }));
+    expect(regradeRetainedTurn(expected, preview, late, 1).failures).toContain('dependency-read');
+    const wrong = plans.map(({ blocker, dependent, ...change }) => ({
+      ...change,
+      blocker: dependent,
+      dependent: blocker,
+    }));
+    expect(
+      evaluateTurn(expectDefined(candidate.turns[0]).expect, {
+        ...preview,
+        dependencyPlans: wrong,
+      }),
+    ).toContain('dependency-edges');
+    expect(
+      evaluateTurn(expectDefined(candidate.turns[1]).expect, { ...saved, after: candidate.files }),
+    ).toContain(`file:${insert ? 'projects/Launch.md' : 'a.md'}`);
+  },
+);

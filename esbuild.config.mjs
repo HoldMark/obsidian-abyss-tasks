@@ -5,11 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import process from 'process';
+import { embeddedWorkers, workerSourceModule } from './tooling/embeddedWorkers.mjs';
 
 // Build and release verification share this measured artifact budget.
 const { mainJsBudgetBytes: MAIN_JS_BUDGET_BYTES } = JSON.parse(
   readFileSync('package.json', 'utf8'),
 ).release;
+const mcpEntry = fileURLToPath(import.meta.resolve('@modelcontextprotocol/server'));
+const mcpRequire = createRequire(mcpEntry);
 const chartsEntry = fileURLToPath(import.meta.resolve('@tanstack/charts'));
 const chartsRequire = createRequire(chartsEntry);
 const arrayRequire = createRequire(chartsRequire.resolve('d3-array'));
@@ -89,6 +92,13 @@ const thirdPartyNotices = combineNotices([
     providerUtilsRequire.resolve('@workflow/serde'),
     'LICENSE.md',
   ),
+  dependencyNotice('@modelcontextprotocol/server', mcpEntry, 'LICENSE'),
+  dependencyNotice(
+    '@modelcontextprotocol/core',
+    mcpRequire.resolve('@modelcontextprotocol/core'),
+    'LICENSE',
+  ),
+  dependencyNotice('@opentelemetry/api', mcpRequire.resolve('@opentelemetry/api'), 'LICENSE'),
 ]);
 if (thirdPartyNotices.length === 0 || thirdPartyNotices.includes('*/')) {
   throw new Error('Third-party notices must be nonempty and safe to embed in a JavaScript comment');
@@ -127,18 +137,13 @@ function packedReader(name, text, decode) {
     const read = embeddedText(${JSON.stringify(packed)}, ${decode});`;
 }
 
-const embeddedWorkers = new Map([
-  ['abyss-task-search-worker', 'src/tasks/infrastructure/search/taskSearch.worker.ts'],
-  ['abyss-rules-worker', 'src/rules/rules.worker.ts'],
-]);
 /** @type {import('esbuild').Plugin} */
 const embeddedAssets = {
   name: 'embedded-assets',
   setup(build) {
-    build.onResolve({ filter: /^abyss-(?:task-search|rules)-worker$/ }, ({ path }) => ({
-      path,
-      namespace: 'task-search-worker',
-    }));
+    build.onResolve({ filter: /^abyss-/ }, ({ path }) =>
+      embeddedWorkers.has(path) ? { path, namespace: 'task-search-worker' } : undefined,
+    );
     build.onLoad({ filter: /.*/, namespace: 'task-search-worker' }, async ({ path: name }) => {
       const worker = await esbuild.build({
         entryPoints: [embeddedWorkers.get(name)],
@@ -156,18 +161,22 @@ const embeddedAssets = {
       return {
         contents: prod
           ? `${packedReader(name, source, '(text) => text')} export default read;`
-          : `export default () => ${JSON.stringify(source)}`,
+          : await workerSourceModule(source),
         resolveDir: process.cwd(),
         loader: 'js',
         watchFiles: Object.keys(worker.metafile.inputs).map((file) => path.resolve(file)),
       };
     });
     if (prod) {
-      build.onLoad({ filter: /[/\\]commandMessages\.ru\.json$/ }, ({ path: file }) => {
-        const { messages } = JSON.parse(readFileSync(file, 'utf8'));
-        const reader = packedReader('abyss-command-ru', JSON.stringify(messages), 'JSON.parse');
+      build.onLoad({ filter: /[/\\]i18n[/\\]en\.json$/ }, ({ path: file }) => {
+        const { ui, command, dates, recurrence } = JSON.parse(readFileSync(file, 'utf8'));
+        const reader = packedReader(
+          'abyss-english',
+          JSON.stringify({ ui, command, dates, recurrence }),
+          'JSON.parse',
+        );
         return {
-          contents: `${reader} export default { get messages() { return read(); } };`,
+          contents: `${reader} export default read();`,
           resolveDir: process.cwd(),
           loader: 'js',
           watchFiles: [file],
@@ -177,9 +186,30 @@ const embeddedAssets = {
   },
 };
 
-const providerZodImports = {
-  name: 'provider-zod-imports',
+// The plugin always supplies model instances from its configured providers. The SDK's
+// implicit provider for bare string model IDs otherwise registers a second, unused
+// network client and all of its tools. Retain the gateway error types used by the SDK.
+function explicitModelProviders(file) {
+  const { pkg } = installedPackage('@ai-sdk/gateway', file);
+  const source = readFileSync(file, 'utf8');
+  const registration = 'const gateway = createGateway();';
+  if (pkg.version !== '4.0.175' || !source.includes(registration))
+    throw new Error('Review the AI SDK default gateway registration after upgrading the SDK.');
+  const contents = source
+    .replace(registration, 'const gateway = undefined;')
+    .replace(
+      /^(const [\w$]+ = )((?:lazySchema|createProviderExecutedToolFactory)\()/gm,
+      '$1/* @__PURE__ */ $2',
+    );
+  return { contents, loader: 'js' };
+}
+
+const providerImports = {
+  name: 'provider-imports',
   setup(build) {
+    build.onLoad({ filter: /[/\\]gateway-provider-[\w-]+\.js$/ }, ({ path: file }) => {
+      if (path.dirname(file) === path.dirname(gatewayEntry)) return explicitModelProviders(file);
+    });
     build.onLoad({ filter: /[/\\]dist[/\\]index\.js$/ }, ({ path: file }) => {
       if (!providerEntries.has(file)) return;
       const contents = readFileSync(file, 'utf8').replace(
@@ -228,7 +258,7 @@ const context = await esbuild.context({
   mangleProps: prod ? /_abyssPrivate$/ : undefined,
   mangleQuoted: false,
   metafile: prod || analyze,
-  plugins: [providerZodImports, embeddedAssets, nosourcemapPlugin],
+  plugins: [providerImports, embeddedAssets, nosourcemapPlugin],
 });
 
 if (prod) {
@@ -264,7 +294,9 @@ function dependencyNotice(name, entry, licenseFile) {
   const modification =
     name === '@openrouter/ai-sdk-provider'
       ? '\nModified by Abyss Tasks: Zod 3 conversion uses the AI SDK peer. Legacy multiline regex flag expansion explicitly rejects unsupported lookbehind. See the pinned pnpm patch.'
-      : '';
+      : name === '@ai-sdk/gateway'
+        ? '\nModified by Abyss Tasks: implicit gateway registration removed, unused schema and tool factories marked pure.'
+        : '';
   return {
     attribution: `Package: ${name}@${pkg.version}\nLicense: ${pkg.license}${zodImportNotice}${modification}`,
     license: installedLicense(directory, licenseFile),
@@ -278,15 +310,15 @@ function installedLicense(directory, file) {
   return license;
 }
 
-// @ai-sdk/provider-utils@5.0.88 omits a root LICENSE. The vercel/ai repository
-// at that tag uses the same Vercel Apache notice as the installed ai@7.1.1.
+// @ai-sdk/provider-utils@5.0.96 omits a root LICENSE. The vercel/ai repository
+// at that tag uses the same Vercel Apache notice as the installed ai@7.1.14.
 // Full Apache terms are included by OpenRouter's installed LICENSE above.
 function providerUtilsNotices() {
   const { directory, pkg } = installedPackage('@ai-sdk/provider-utils', providerUtilsEntry);
   const shared = installedPackage('ai', aiEntry);
   if (
-    pkg.version !== '5.0.88' ||
-    shared.pkg.version !== '7.1.1' ||
+    pkg.version !== '5.0.96' ||
+    shared.pkg.version !== '7.1.14' ||
     pkg.license !== 'Apache-2.0' ||
     shared.pkg.license !== 'Apache-2.0'
   )

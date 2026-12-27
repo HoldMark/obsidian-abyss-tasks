@@ -1,4 +1,4 @@
-export type FixtureKind = 'standard' | 'wide-tree' | 'single-note';
+export type FixtureKind = 'standard' | 'wide-tree' | 'single-note' | 'canvas' | 'sparse';
 export type CommandProfile = 'none' | 'stress' | 'feature';
 
 export interface Sample {
@@ -53,6 +53,7 @@ export interface Comparison {
   scenarios: ScenarioComparison[];
 }
 export const FIXTURE_FOLDER = '__abyss_profile_fixture_v1__';
+export const PROSE_FOLDER = `${FIXTURE_FOLDER}/notes/`;
 
 export const ANALYSIS = [
   'rhythm',
@@ -78,6 +79,7 @@ const SCENARIOS = [
   'query.tag',
   'query.project-tag',
   'query.nodes-no-tag',
+  'input.multilingual',
   'search.cold',
   'search.warm',
   'search.no-results',
@@ -90,7 +92,9 @@ const SCENARIOS = [
   'ui.calendar.day',
   'ui.calendar.week',
   'ui.calendar.month',
+  'ui.tasks.list-bulk-menu',
   'ui.tasks.list-scroll',
+  'ui.tasks.list-scrolled-bulk-menu',
   'ui.tasks.list-scroll-inspector',
   'ui.inspector.dependencies',
   'ui.inspector.dependencies.reversal',
@@ -132,6 +136,7 @@ export function scenarioIds(
     return [
       'startup.index',
       'content.prepare',
+      'content.review',
       'content.apply',
       'notes.prepare',
       'notes.apply',
@@ -147,7 +152,16 @@ export function scenarioIds(
       'notes.search.projects.absent',
     ];
   if (api) return ['startup.index', 'api.scan', 'api.status'];
-  if (startup) return ['startup.index'];
+  if (startup) return ['startup.enable', 'startup.index'];
+  if (kind === 'canvas')
+    return [
+      'startup.index',
+      'ui.canvas.open',
+      'ui.canvas.fit',
+      'ui.canvas.focus',
+      'ui.canvas.pan',
+      'ui.canvas.zoom',
+    ];
   const scenarios = [...SCENARIOS];
   if (kind === 'wide-tree')
     scenarios.splice(
@@ -166,6 +180,12 @@ function apiSelection(identity: ProfileRun['identity']): boolean | undefined {
   return api;
 }
 
+function validWorkload(kind: unknown, startup: unknown, api: boolean): kind is FixtureKind {
+  if (kind === 'sparse') return startup === true && !api;
+  if (kind === 'canvas') return startup === false && !api;
+  return kind === 'standard' || kind === 'wide-tree' || kind === 'single-note';
+}
+
 /** Legacy schema-1 runs without fixtureKind remain readable for historical comparisons. */
 export function fixtureScenarioProblem(
   run: Pick<ProfileRun, 'identity' | 'expectedScenarios'>,
@@ -177,11 +197,13 @@ export function fixtureScenarioProblem(
   if (command === undefined) return 'Invalid fixture scenario roster';
   if (api === undefined) return 'Invalid fixture scenario roster';
   if (kind === undefined && !api) return undefined;
+  // Older startup profiles timed only the full span through index readiness.
+  const legacyStartup = startup === true && run.identity['enableSpan'] === undefined;
   if (
-    (kind !== 'standard' && kind !== 'wide-tree' && kind !== 'single-note') ||
+    !validWorkload(kind, startup, api) ||
     typeof startup !== 'boolean' ||
     JSON.stringify(run.expectedScenarios) !==
-      JSON.stringify(scenarioIds(kind, startup, api, command))
+      JSON.stringify(legacyStartup ? ['startup.index'] : scenarioIds(kind, startup, api, command))
   )
     return 'Invalid fixture scenario roster';
   return undefined;
@@ -220,6 +242,7 @@ export function completedWorkProblem(sample: Sample): string | undefined {
 }
 function commandFacts(id: string): Sample['facts'] | undefined {
   const population = { roots: 4000, nodes: 6000, exactBytes: true };
+  if (id === 'content.review') return { operations: 1, trees: 1, retainedChildren: 1 };
   if (id === 'content.prepare' || id === 'notes.prepare')
     return { ...population, writes: 0, complete: true };
   if (

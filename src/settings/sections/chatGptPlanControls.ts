@@ -2,6 +2,7 @@ import { Setting, type DropdownComponent } from 'obsidian';
 import type { ChatGptPlan, ChatGptPlanState } from '../../ai/providers/ChatGptPlan';
 import type { ProviderModel } from '../../ai/providers/ProviderModelCatalog';
 import { ProviderFailure, providerFailure } from '../../ai/providers/providerFailure';
+import { uiText } from '../../languages/messages';
 import { preserveSettingsScroll } from '../settingsRenderState';
 
 type PlanPort = Pick<ChatGptPlan, 'state' | 'select' | 'signIn' | 'signOut' | 'list'>;
@@ -17,23 +18,23 @@ export function renderChatGptPlanControls(
   plan: PlanPort | undefined,
   controls: PlanControls,
 ): void {
-  const account = new Setting(container).setName('Account');
+  const account = new Setting(container).setName(uiText('account'));
   let state: ChatGptPlanState | undefined;
   try {
     state = plan?.state();
   } catch (error) {
-    account.setDesc(providerFailure(error).message);
+    account.setDesc(providerFailure(error).displayMessage);
     return;
   }
   if (plan === undefined || state?.desktop !== true) {
-    account.setDesc(new ProviderFailure('plan-desktop').message);
+    account.setDesc(new ProviderFailure('plan-desktop').displayMessage);
     return;
   }
   const run = accountAction(account, controls);
   renderAccounts(account, { plan, state, signal: controls.signal, run });
   if (!state.ready) return;
   account.addButton((button) =>
-    button.setButtonText('Manage usage').onClick(() => {
+    button.setButtonText(uiText('manageUsage')).onClick(() => {
       container.ownerDocument.defaultView?.open(
         'https://chatgpt.com/settings/usage',
         '_blank',
@@ -41,7 +42,7 @@ export function renderChatGptPlanControls(
       );
     }),
   );
-  const row = new Setting(container).setName('Model');
+  const row = new Setting(container).setName(uiText('model'));
   row.addDropdown((dropdown) => {
     renderModels(row, dropdown, plan, controls);
   });
@@ -75,13 +76,13 @@ function accountAction(account: Setting, controls: PlanControls): StartAction {
           controls.refresh();
           if (container !== null)
             preserveSettingsScroll(container, () => {
-              new Setting(container).setDesc(error.message);
+              new Setting(container).setDesc(error.displayMessage);
             });
           return;
         }
         setBusy(false);
         preserveSettingsScroll(account.settingEl, () => {
-          account.setDesc(error.message);
+          account.setDesc(error.displayMessage);
         });
       },
     );
@@ -94,38 +95,41 @@ function renderAccounts(
   const { plan, state, signal, run } = context;
   if (state.accounts.length > 0) {
     row.addDropdown((dropdown) => {
-      dropdown.selectEl.setAttribute('aria-label', 'Subscription account');
+      dropdown.selectEl.setAttribute('aria-label', uiText('subscriptionAccount'));
       for (const profile of state.accounts) dropdown.addOption(profile.client, profile.label);
       dropdown.setValue(state.active ?? '').onChange((value) => {
-        run(() => plan.select(value, signal), 'Switching accounts…', true);
+        run(() => plan.select(value, signal), uiText('switchingAccounts'), true);
       });
     });
     row.addButton((button) =>
-      button.setButtonText('Add account').onClick(() => {
-        run(() => plan.signIn(undefined, signal), 'Waiting for browser sign-in…', true);
+      button.setButtonText(uiText('addAccount')).onClick(() => {
+        run(() => plan.signIn(undefined, signal), uiText('waitingForBrowserSignIn'), true);
       }),
     );
   }
-  if (state.ready) row.setDesc('Using your subscription');
+  if (state.ready) row.setDesc(uiText('usingYourSubscription'));
   else {
     row.setDesc(
       state.connected
-        ? 'Allow Abyss Tasks to use this ChatGPT plan.'
-        : 'Use your ChatGPT plan for commands. Your browser will ask for permission.',
+        ? uiText('allowAbyssTasksToUseThisChatgpt')
+        : uiText('useYourChatgptPlanForCommandsYour'),
     );
     row.addButton((button) =>
       button
-        .setButtonText(state.connected ? 'Enable plan usage' : 'Continue with ChatGPT')
+        .setButtonText(state.connected ? uiText('enablePlanUsage') : uiText('continueWithChatgpt'))
         .setCta()
         .onClick(() => {
-          run(() => plan.signIn(state.active ?? undefined, signal), 'Waiting for browser sign-in…');
+          run(
+            () => plan.signIn(state.active ?? undefined, signal),
+            uiText('waitingForBrowserSignIn'),
+          );
         }),
     );
   }
   if (state.connected)
     row.addButton((button) =>
-      button.setButtonText('Sign out').onClick(() => {
-        run(() => plan.signOut(signal, state.active), 'Signing out…');
+      button.setButtonText(uiText('signOut')).onClick(() => {
+        run(() => plan.signOut(signal, state.active), uiText('signingOut'));
       }),
     );
 }
@@ -136,10 +140,10 @@ function renderModels(
   controls: PlanControls,
 ): void {
   let current = controls.model;
-  dropdown.selectEl.setAttribute('aria-label', 'Agent model');
+  dropdown.selectEl.setAttribute('aria-label', uiText('agentModel'));
   dropdown
     .setDisabled(true)
-    .addOption('', 'Choose a model…')
+    .addOption('', uiText('chooseAModel'))
     .onChange((value) => {
       if (value !== '') {
         current = value;
@@ -150,7 +154,7 @@ function renderModels(
   const load = (): void => {
     const sequence = ++ticket;
     preserveSettingsScroll(row.settingEl, () => {
-      row.setDesc('Loading models…');
+      row.setDesc(uiText('loadingModels'));
     });
     void plan.list(controls.signal).then(
       (models) => {
@@ -166,13 +170,13 @@ function renderModels(
       (cause) => {
         if (!controls.signal.aborted && sequence === ticket)
           preserveSettingsScroll(row.settingEl, () => {
-            row.setDesc(providerFailure(cause).message);
+            row.setDesc(providerFailure(cause).displayMessage);
           });
       },
     );
   };
   row.addExtraButton((button) =>
-    button.setIcon('refresh-cw').setTooltip('Refresh models').onClick(load),
+    button.setIcon('refresh-cw').setTooltip(uiText('refreshModels')).onClick(load),
   );
   load();
 }
@@ -185,14 +189,13 @@ function fillPlanModels(
   const selected = dropdown.getValue();
   const saved = selected === '' ? initial : selected;
   dropdown.selectEl.replaceChildren();
-  dropdown.addOption('', 'Choose a model…');
+  dropdown.addOption('', uiText('chooseAModel'));
   for (const { id, name } of models) dropdown.addOption(id, name);
   const selectable = models.some((model) => model.id === saved);
   dropdown.setValue(selectable ? saved : '').setDisabled(models.length === 0);
   let description = '';
-  if (models.length === 0) description = 'No models are available for this account.';
-  else if (saved !== '' && !selectable)
-    description = 'The saved model is unavailable for this account. Choose another model.';
+  if (models.length === 0) description = uiText('noModelsAreAvailableForThisAccount');
+  else if (saved !== '' && !selectable) description = uiText('theSavedModelIsUnavailableForThis');
   row.setDesc(description);
   return saved !== '' && !selectable;
 }

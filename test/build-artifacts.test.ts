@@ -133,6 +133,8 @@ const privateOwners = new Set([
   'ProviderSettingsSection',
   // Tool tables capture the owner through callbacks; only tool definitions/results are spread or serialized.
   'CommandToolOwner',
+  // Only query results reach the tools. The turn context and cursor map stay on the private owner.
+  'CommandQueries',
   // Retry obligations and normalized lookup keys stay internal; they are never reflected or serialized.
   'CommandPendingOperations',
   // Evidence exposes accepted facts through methods; private query/mutation helpers have no string dispatch.
@@ -305,7 +307,7 @@ describe('production JavaScript artifact', () => {
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), 'abyss-production-artifact-'));
-    for (const file of ['src', 'tsconfig.json']) {
+    for (const file of ['src', 'i18n', 'tsconfig.json']) {
       symlinkSync(path.join(root, file), path.join(directory, file));
     }
     writeFileSync(
@@ -341,15 +343,25 @@ describe('production JavaScript artifact', () => {
     expect(Buffer.byteLength(code)).toBeLessThan(5_000_000);
     expect(code).not.toContain(suffix);
   });
-  it('packs the complete Russian message catalog with its exact keys and placeholders', () => {
-    const packed = embeddedPayload(code, 'abyss-command-ru');
-    const catalog = JSON.parse(
-      readFileSync(path.join(root, 'src/ai/commandMessages.ru.json'), 'utf8'),
-    ) as {
-      messages: Record<string, string>;
-    };
-    expect(JSON.parse(packed)).toEqual(catalog.messages);
+  it('packs English without shipping downloaded translations', () => {
+    const packed = embeddedPayload(code, 'abyss-english');
+    const { ui, command, dates, recurrence } = JSON.parse(
+      readFileSync(path.join(root, 'i18n/en.json'), 'utf8'),
+    ) as { ui: unknown; command: Record<string, string>; dates: unknown; recurrence: unknown };
+    const overrides = Object.fromEntries(
+      Object.entries(command).filter(([key, value]) => key !== value),
+    );
+    expect(JSON.parse(packed)).toEqual({ ui, command: overrides, dates, recurrence });
     expect(code).not.toContain('Сохраните API-ключ выбранного провайдера.');
+    expect(code).not.toContain('abyss-command-ru');
+    expect(code).not.toContain('任务识别语言');
+    expect(code).not.toContain('Языки распознавания задач');
+    expect(Buffer.byteLength(code)).toBeLessThan(4_662_856);
+  });
+  it('documents AI SDK optimizations and excludes the implicit gateway', () => {
+    expect(code).not.toContain('lazy UI message schema initializers marked pure.');
+    expect(code).toContain('implicit gateway registration removed');
+    expect(code).not.toContain('https://ai-gateway.vercel.sh/v1');
   });
   it('ships one legacy schema converter for the AI SDK and OpenRouter', () => {
     expect(code.split('Let zodToJsonSchema decide on which parser to use')).toHaveLength(2);
@@ -357,6 +369,9 @@ describe('production JavaScript artifact', () => {
   });
   it('ships the exact installed license texts for the approved runtime inventory', () => {
     for (const file of [
+      'node_modules/@modelcontextprotocol/server/LICENSE',
+      'node_modules/.pnpm/@modelcontextprotocol+core@2.6.0/node_modules/@modelcontextprotocol/core/LICENSE',
+      'node_modules/.pnpm/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/LICENSE',
       'node_modules/@tanstack/charts/LICENSE',
       'node_modules/.pnpm/d3-array@3.2.4/node_modules/d3-array/LICENSE',
       'node_modules/.pnpm/d3-scale@4.0.2/node_modules/d3-scale/LICENSE',
@@ -372,14 +387,14 @@ describe('production JavaScript artifact', () => {
       'node_modules/@ai-sdk/anthropic/LICENSE',
       'node_modules/@ai-sdk/groq/LICENSE',
       'node_modules/@ai-sdk/cerebras/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.100_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai-compatible@3.0.109_zod@4.6.7/node_modules/@ai-sdk/openai-compatible/LICENSE',
       'node_modules/@openrouter/ai-sdk-provider/LICENSE',
       'node_modules/zod/LICENSE',
       'node_modules/ai/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+gateway@4.0.163_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
-      'node_modules/.pnpm/@vercel+oidc@3.2.0/node_modules/@vercel/oidc/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+provider@4.0.40/node_modules/@ai-sdk/provider/LICENSE',
-      'node_modules/.pnpm/@ai-sdk+openai@4.0.130_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+gateway@4.0.175_zod@4.6.7/node_modules/@ai-sdk/gateway/LICENSE',
+      'node_modules/.pnpm/@vercel+oidc@6.0.3/node_modules/@vercel/oidc/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+provider@4.0.43/node_modules/@ai-sdk/provider/LICENSE',
+      'node_modules/.pnpm/@ai-sdk+openai@4.0.140_zod@4.6.7/node_modules/@ai-sdk/provider-utils/src/to-json-schema/zod3-to-json-schema/LICENSE',
       'node_modules/.pnpm/eventsource-parser@3.1.1/node_modules/eventsource-parser/LICENSE',
       'node_modules/.pnpm/@workflow+serde@4.1.0/node_modules/@workflow/serde/LICENSE.md',
     ])
@@ -388,7 +403,7 @@ describe('production JavaScript artifact', () => {
       'Component: zod-to-json-schema (vendored by @ai-sdk/provider-utils and @openrouter/ai-sdk-provider)\nLicense: ISC',
     );
     expect([...code.matchAll(/^Package: (.+)$/gm)].map((match) => match[1])).toEqual([
-      '@tanstack/charts@1.5.0',
+      '@tanstack/charts@1.5.1',
       'd3-array@3.2.4',
       'd3-scale@4.0.2',
       'd3-shape@3.2.0',
@@ -397,22 +412,25 @@ describe('production JavaScript artifact', () => {
       'minisearch@7.2.0',
       'fflate@0.8.4',
       'chrono-node@2.10.3',
-      'jose@6.2.19',
+      'jose@6.3.1',
       'rrule@2.8.1',
-      'ai@7.1.1',
-      '@ai-sdk/gateway@4.0.163',
-      '@ai-sdk/openai@4.0.130',
-      '@ai-sdk/anthropic@4.0.115',
-      '@ai-sdk/groq@4.0.91',
-      '@ai-sdk/cerebras@3.0.101',
-      '@ai-sdk/openai-compatible@3.0.100',
-      '@ai-sdk/provider@4.0.40',
-      '@ai-sdk/provider-utils@5.0.88',
-      '@vercel/oidc@3.2.0',
+      'ai@7.1.14',
+      '@ai-sdk/gateway@4.0.175',
+      '@ai-sdk/openai@4.0.140',
+      '@ai-sdk/anthropic@4.0.125',
+      '@ai-sdk/groq@4.0.99',
+      '@ai-sdk/cerebras@3.0.110',
+      '@ai-sdk/openai-compatible@3.0.109',
+      '@ai-sdk/provider@4.0.43',
+      '@ai-sdk/provider-utils@5.0.96',
+      '@vercel/oidc@6.0.3',
       '@openrouter/ai-sdk-provider@3.1.0',
       'zod@4.6.7',
       'eventsource-parser@3.1.1',
       '@workflow/serde@4.1.0',
+      '@modelcontextprotocol/server@2.6.0',
+      '@modelcontextprotocol/core@2.6.0',
+      '@opentelemetry/api@1.9.1',
     ]);
     const rewrittenProviders = [
       ...code.matchAll(
@@ -432,6 +450,36 @@ describe('production JavaScript artifact', () => {
     ) as { minimumReleaseAge: number; minimumReleaseAgeExclude: readonly string[] };
     expect(policy.minimumReleaseAge).toBe(1440);
     expect(policy.minimumReleaseAgeExclude).toEqual([]);
+  });
+
+  function loadRulesWorker(scope: object): void {
+    const execute = compileFunction(embeddedPayload(code, 'abyss-rules-worker'), ['self']) as (
+      scope: object,
+    ) => void;
+    execute(scope);
+  }
+
+  it('leaves window message handlers untouched when the rules bundle runs outside a worker', () => {
+    const scope = { document, onmessage: null };
+    loadRulesWorker(scope);
+    expect(scope.onmessage).toBeNull();
+  });
+
+  it('rejects foreign messages before they can replace an in-progress rule evaluation', () => {
+    const replies: unknown[] = [];
+    const scope = {
+      onmessage: undefined as ((event: MessageEvent) => void) | undefined,
+      postMessage: (reply: unknown) => replies.push(reply),
+    };
+    loadRulesWorker(scope);
+    const receive = expectDefined(scope.onmessage);
+    const header = { type: 'begin', mode: 'plan', rules: [], today: '2026-12-10', statuses: [] };
+    receive(new MessageEvent('message', { data: header }));
+    const data = { ...header, mode: 'preview' };
+    receive(new MessageEvent('message', { origin: 'https://example.org', data }));
+    receive(new MessageEvent('message', { source: window, data }));
+    receive(new MessageEvent('message', { data: { type: 'finish' } }));
+    expect(replies).toEqual([{ mode: 'plan', plan: { intents: [], issues: [] } }]);
   });
 
   it('embeds a self-contained browser worker and executes its minified ready/add/query protocol', async () => {

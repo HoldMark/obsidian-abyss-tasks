@@ -2,6 +2,7 @@ import { Component, Notice, Platform, type App, type Menu } from 'obsidian';
 import type { AppState, ListSelection } from '../app/AppState';
 import { isListViewOptionsCustomized, listSelectionToKey } from '../app/listViewState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { countWord, uiText } from '../languages/messages';
 import { moment } from '../obsidianMoment';
 import type { ProjectManager } from '../projects/ProjectManager';
 import type { ProjectStore } from '../projects/ProjectStore';
@@ -15,7 +16,8 @@ import {
   type EffectiveTagGroup,
 } from '../tags/effectiveTagGroups';
 import { tagColorForGroups } from '../tags/tagColor';
-import { selectTaskNodes } from '../task-lists/TaskListSelector';
+import { selectTaskNodes, taskNodeSortComparison } from '../task-lists/TaskListSelector';
+import { normalizeTaskCanvasSettings } from '../task-lists/taskCanvasSettings';
 import { taskCollectionListState } from '../task-lists/taskCollectionSettings';
 import { buildTaskKanbanModel } from '../task-lists/taskKanbanModel';
 import { normalizeTaskKanbanSettings } from '../task-lists/taskKanbanSettings';
@@ -66,6 +68,7 @@ import type {
 } from '../ui/creation/CreationPresentationController';
 import { isRealmHTMLElement } from '../ui/domRealm';
 import { isImeOwnedEvent } from '../ui/ime';
+import type { CreationEditor, InspectorCreation } from '../ui/inspectorCreation';
 import { noInteractionOwnership, type InteractionOwnershipPort } from '../ui/interactionOwnership';
 import type { LocalSearchFocusTarget } from '../ui/localSearchKeys';
 import { showMenuAtMouseEventWithFocus } from '../ui/nativeMenuFocus';
@@ -73,6 +76,8 @@ import { mountAnchoredRecurrenceEditor } from '../ui/recurrence/RecurrenceEditor
 import { runAsyncAction } from '../ui/runAsyncAction';
 import { showStatusMenuAt } from '../ui/statusMenu';
 import type { CaptureRevealAuthority } from '../ui/taskCapture/CaptureRevealIntent';
+import { commandBodyForCapture, type CaptureTarget } from '../ui/taskCapture/CaptureTargetResolver';
+import { formatDateForCapture, getDateClassForCapture } from '../ui/taskCapture/captureDates';
 import { type CreationResultDescription } from '../ui/taskCommandResult';
 import type { TaskContextAction } from '../ui/taskContextMenu';
 import type { TaskDependencyLookup } from '../ui/taskDependencyPresentation';
@@ -133,6 +138,7 @@ import { ProjectsPanel } from './projects/ProjectsPanel';
 import { StatisticsMode } from './statistics/StatisticsMode';
 import type { StatisticsNavigationPort } from './statistics/StatisticsNavigation';
 import { TanStackStatisticsChart } from './statistics/TanStackStatisticsChart';
+import { TaskCanvasSurface } from './task-collection/TaskCanvasSurface';
 import type { TaskCollectionSurface } from './task-collection/TaskCollectionSurface';
 import { TaskKanbanDrag } from './task-collection/TaskKanbanDrag';
 import {
@@ -143,6 +149,13 @@ import {
   TaskTimelineSurface,
   type TaskTimelineScrollPosition,
 } from './task-collection/TaskTimelineSurface';
+import { commitCanvasEdit, undoCanvasLinks } from './task-collection/canvasCommands';
+import {
+  canvasKey,
+  projectCanvas,
+  resolveCanvasTask,
+  type CanvasGraph,
+} from './task-collection/canvasProjection';
 import { TaskListStatusPublication } from './task-list/TaskListStatusPublication';
 import type {
   TaskListScrollPosition,
@@ -174,6 +187,7 @@ const MAX_SAVED_TASK_VIEWPORTS = 32;
 
 type SurfaceTask = TaskNodeSnapshot | TaskSearchOccurrence;
 interface TaskRowOptions {
+  readonly canvas?: CanvasGraph;
   readonly signal?: AbortSignal;
   readonly isCurrent?: () => boolean;
   readonly reportFailure?: (error: unknown) => void;
@@ -182,7 +196,7 @@ interface TaskRowOptions {
   readonly failure?: 'report' | 'throw';
 }
 
-type TaskCollectionView = 'list' | 'kanban' | 'timeline';
+type TaskCollectionView = NonNullable<ListViewState['view']>;
 type TaskCollectionScroll =
   | { readonly type: 'list'; readonly value: TaskListScrollPosition }
   | { readonly type: 'kanban'; readonly value: TaskKanbanScrollPosition }
@@ -201,6 +215,12 @@ interface TaskSurfaceState {
     readonly revealOwner?: TaskSearchAddress | undefined;
   };
 }
+
+function taskSearchPlaceholder(): string {
+  if (Platform.isPhone) return uiText('search');
+  return Platform.isMacOS ? uiText('searchF') : uiText('searchCtrlF');
+}
+
 function searchRevealOwner(organization: TaskSearchOrganization): TaskSearchAddress | undefined {
   const key =
     organization.revealIndex === undefined
@@ -261,6 +281,7 @@ interface CenterPanelOptions {
   readonly projectManager?: ProjectManager | null | undefined;
   readonly tasks?: TaskApplicationApi | undefined;
   readonly commentTimeContext?: CommentTimeContextProvider | undefined;
+  readonly canvasInspector?: (draft: InspectorCreation) => CreationEditor;
   readonly captureApplication?: (TaskApplicationApi & TaskCaptureApplicationApi) | undefined;
   readonly onCreationResult?:
     | ((
@@ -349,6 +370,7 @@ export class CenterPanel {
   private taskKanbanDrag_abyssPrivate: TaskKanbanDrag | undefined;
   private readonly projectTaskQueries_abyssPrivate = new Map<string, string>();
   private readonly taskScroll_abyssPrivate = new Map<string, TaskCollectionScroll>();
+  private readonly lastOpenedTasks_abyssPrivate = new Map<string, string>();
   private resetTimelineFocus_abyssPrivate = false;
   private outgoingLinks_abyssPrivate: TaskLinkValues = new Map();
   private refocusSearch_abyssPrivate = false;
@@ -358,7 +380,7 @@ export class CenterPanel {
     readonly title: HTMLElement;
     readonly controls: HTMLElement;
     filterChips: HTMLElement[];
-    readonly viewSwitcher: ViewModeSwitcher<'list' | 'kanban' | 'timeline'>;
+    readonly viewSwitcher: ViewModeSwitcher<NonNullable<ListViewState['view']>>;
     readonly viewButton: HTMLButtonElement;
     readonly filterInput: HTMLInputElement;
     readonly filterChipsHost: HTMLElement;
@@ -380,6 +402,7 @@ export class CenterPanel {
     (key, ref, cancel) => this.pinTaskInteraction_abyssPrivate(key, ref, cancel),
   );
   private readonly taskSearchReveal_abyssPrivate: TaskSearchReveal;
+  private canvasRevealTarget_abyssPrivate: TaskNodeRef | undefined;
   private readonly searchApi_abyssPrivate: TaskSearchApi | undefined;
   private readonly searchControls_abyssPrivate: ListViewControls;
   private searchHeader_abyssPrivate: {
@@ -395,6 +418,7 @@ export class CenterPanel {
   private projectsPanel_abyssPrivate: ProjectsPanel | null = null;
   private readonly captureApplication_abyssPrivate:
     (TaskApplicationApi & TaskCaptureApplicationApi) | null;
+  private canvasInspector_abyssPrivate: CenterPanelOptions['canvasInspector'];
   private readonly captureSessions_abyssPrivate: CaptureSessions;
   private readonly navigation_abyssPrivate: PanelNavigationActions;
   private readonly calendar_abyssPrivate: CalendarMode;
@@ -777,14 +801,14 @@ export class CenterPanel {
   private reportListActivationFailure_abyssPrivate(error: unknown): void {
     if (error instanceof TaskSearchError && error.code === 'aborted') return;
     if (error instanceof TaskSearchError && error.code === 'stale') {
-      new Notice('Task changed. Show it in the task list again.');
+      new Notice(uiText('taskChangedShowItInTheTask'));
       return;
     }
     console.error('[abyss-tasks] task list navigation failed', {
       phase: 'resolution',
       category: error instanceof Error ? error.name : typeof error,
     });
-    new Notice('Could not show task in task list');
+    new Notice(uiText('couldNotShowTaskInTaskList'));
   }
 
   private createListActivation_abyssPrivate(
@@ -792,7 +816,7 @@ export class CenterPanel {
     request: TaskListNavigationRequest,
   ): ListActivation {
     const controller = new AbortController();
-    const intent = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const intent = this.state_abyssPrivate.taskActivationGeneration;
     const window = this.el.ownerDocument.defaultView;
     const source: { generation?: number; observed?: TaskSearchState } = {};
     const current = (): boolean =>
@@ -801,7 +825,7 @@ export class CenterPanel {
       request.isCurrent() &&
       this.el.isConnected &&
       this.el.ownerDocument.defaultView === window &&
-      this.state_abyssPrivate.taskSelectionIntentGeneration === intent;
+      this.state_abyssPrivate.taskActivationGeneration === intent;
     let offSource = (): void => {};
     let offState = (): void => {};
     const cancel = (): void => {
@@ -823,7 +847,7 @@ export class CenterPanel {
         source.generation !== undefined &&
         (state.generation !== source.generation || state.phase !== 'ready')
       ) {
-        if (current()) new Notice('Task changed. Show it in the task list again.');
+        if (current()) new Notice(uiText('taskChangedShowItInTheTask'));
         cancel();
       }
     });
@@ -835,7 +859,10 @@ export class CenterPanel {
       () => this.el.ownerDocument.defaultView ?? null,
       () => this.state_abyssPrivate.taskSelectionIntentGeneration,
       (card) => {
-        if (this.taskSurface_abyssPrivate?.search === undefined)
+        if (
+          this.taskSurface_abyssPrivate?.search === undefined &&
+          !(this.taskSurface_abyssPrivate?.surface instanceof TaskCanvasSurface)
+        )
           this.scrollTaskCardIntoView_abyssPrivate(card);
       },
     );
@@ -1192,13 +1219,14 @@ export class CenterPanel {
 
   private clearResultsSelection_abyssPrivate(): void {
     const selected = this.rowSelection_abyssPrivate.size > 0;
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     this.updateSelectionVisuals_abyssPrivate();
     if (selected)
       this.el
         .querySelector('.abyss-selection-live')
-        ?.setText('Selection cleared for the new query');
+        ?.setText(uiText('selectionClearedForTheNewQuery'));
   }
 
   private async mountSearchRows_abyssPrivate(
@@ -1372,8 +1400,14 @@ export class CenterPanel {
     if (path === undefined) this.state_abyssPrivate.set('centerFilter', query);
     else if (this.taskCollectionQuery_abyssPrivate() !== query) {
       this.projectTaskQueries_abyssPrivate.set(path, query);
-      this.taskCollectionChanged_abyssPrivate();
+      if (!this.searchCanvas_abyssPrivate()) this.taskCollectionChanged_abyssPrivate();
     }
+  }
+  private searchCanvas_abyssPrivate(): boolean {
+    const surface = this.taskSurface_abyssPrivate?.surface;
+    if (!(surface instanceof TaskCanvasSurface)) return false;
+    surface.search(this.taskCollectionQuery_abyssPrivate());
+    return true;
   }
   private taskCollectionChanged_abyssPrivate(): void {
     this.menuIntent_abyssPrivate.abort();
@@ -1392,6 +1426,7 @@ export class CenterPanel {
   private taskSurfaceMatchesView_abyssPrivate(): boolean {
     const surface = this.taskSurface_abyssPrivate?.surface;
     const view = this.taskCollectionView_abyssPrivate();
+    if (view === 'canvas') return surface instanceof TaskCanvasSurface;
     if (view === 'timeline') return surface instanceof TaskTimelineSurface;
     if (view === 'kanban') return surface instanceof TaskKanbanSurface;
     return surface instanceof TaskListSurface;
@@ -1445,12 +1480,94 @@ export class CenterPanel {
     return surface;
   }
 
+  private createCanvas_abyssPrivate(
+    options: TaskListSurfaceOptions<SurfaceTask>,
+  ): TaskCanvasSurface<SurfaceTask> {
+    const api = this.tasks_abyssPrivate;
+    const inspector = this.canvasInspector_abyssPrivate;
+    const create = async (
+      title: string,
+      signal: AbortSignal,
+      prepared?: CaptureTarget,
+    ): Promise<TaskNodeSnapshot | null | undefined> => {
+      const task = await this.captureSessions_abyssPrivate.createCanvasTask(
+        title,
+        signal,
+        prepared,
+      );
+      return task === undefined || task === null ? task : rootTaskNodeSnapshot(task);
+    };
+    const canvas: TaskCanvasSurface<SurfaceTask> = new TaskCanvasSurface(options, {
+      ...(this.taskShell_abyssPrivate !== null && {
+        search: this.taskShell_abyssPrivate.filterInput,
+      }),
+      resizeTray: (unlinkedRows) => {
+        this.listViewControls_abyssPrivate.updateCanvas({ unlinkedRows });
+      },
+      camera: {
+        ...this.listViewControls_abyssPrivate.canvasCamera(),
+        lastTask:
+          taskStackRowKey(this.state_abyssPrivate.get('taskStack')) ??
+          this.lastOpenedTasks_abyssPrivate.get(this.listViewControls_abyssPrivate.activeListKey()),
+      },
+      registry: this.statusRegistry_abyssPrivate,
+      draggedChild: () => {
+        const payload = this.state_abyssPrivate.get('draggingTaskNode');
+        return payload?.source === 'inspector-subtask' ? payload.task : undefined;
+      },
+      clear: () => {
+        this.clearTaskSelection_abyssPrivate();
+        this.state_abyssPrivate.set('taskStack', []);
+      },
+      ...(inspector === undefined
+        ? {}
+        : {
+            inspector: async (dependencies, signal) => {
+              const current = this.captureCreationSelection();
+              const target = await this.captureSessions_abyssPrivate.canvasTarget();
+              if (signal.aborted || !current()) return;
+              const { session, initial } = target;
+              const preview = session.previewContext?.({
+                markdownBody: commandBodyForCapture(target, ''),
+                ...(initial !== undefined && { initial }),
+              });
+              const metadata =
+                preview?.type === 'ready'
+                  ? preview.metadata
+                  : { planning: {}, tags: [], priority: 'D' as const };
+              const filePath = session.type === 'ready' ? session.destination.filePath : '';
+              return {
+                ...inspector({ dependencies, metadata, filePath }),
+                create: (title, active) => create(title, active, target),
+              };
+            },
+          }),
+      captureSelection: () => this.captureCreationSelection(),
+      resolve: (target) => resolveCanvasTask(api?.queries, target),
+      select: (node) => {
+        this.state_abyssPrivate.set('taskStack', [node.root, ...node.path]);
+      },
+      create,
+      commit: async (edit) => {
+        if (api === undefined) throw new Error('Task editing unavailable');
+        return commitCanvasEdit(api, edit);
+      },
+      undo: async (change) => (api === undefined ? undefined : undoCanvasLinks(api, change)),
+      refresh: () => {
+        if (this.taskSurface_abyssPrivate?.surface === canvas) this.render_abyssPrivate();
+      },
+    });
+    return canvas;
+  }
+
   private createTaskCollectionSurface_abyssPrivate(
     options: TaskListSurfaceOptions<SurfaceTask>,
     scrollReservePx = 0,
   ): TaskCollectionSurface<SurfaceTask> {
     const key = this.taskViewportKey_abyssPrivate();
     const saved = key === undefined ? undefined : this.taskScroll_abyssPrivate.get(key);
+    if (this.taskCollectionView_abyssPrivate() === 'canvas')
+      return this.createCanvas_abyssPrivate(options);
     if (this.taskCollectionView_abyssPrivate() === 'timeline')
       return this.restoreTaskTimeline_abyssPrivate(options, saved);
     if (!this.isTaskKanban_abyssPrivate()) {
@@ -1478,7 +1595,7 @@ export class CenterPanel {
       host: options.host,
       state: this.state_abyssPrivate,
       statuses: () => this.statusRegistry_abyssPrivate.all(),
-      capture: (task) => this.captureKanbanSelection_abyssPrivate(task, surface),
+      capture: (key) => this.captureKanbanSelection_abyssPrivate(key, surface),
       drop: (task, status, accept) => {
         const rows = surface.rows;
         const key = rows.firstOccurrenceOf(
@@ -1504,17 +1621,10 @@ export class CenterPanel {
   }
 
   private captureKanbanSelection_abyssPrivate(
-    task: TaskNodeSnapshot,
+    key: string,
     surface: TaskKanbanSurface<SurfaceTask>,
   ): ((status: TaskStatusDef, accept: () => boolean) => Promise<void>) | undefined {
-    const key = surface.rows.firstOccurrenceOf(
-      `${task.root.source.filePath}:${taskNodeSourceLine(task.target)}`,
-    );
-    if (
-      key === undefined ||
-      !this.rowSelection_abyssPrivate.has(key) ||
-      this.rowSelection_abyssPrivate.size < 2
-    )
+    if (!this.rowSelection_abyssPrivate.has(key) || this.rowSelection_abyssPrivate.size < 2)
       return undefined;
     const targets = this.taskMenuTargets_abyssPrivate();
     return async (status, accept) => {
@@ -1582,7 +1692,7 @@ export class CenterPanel {
             this.taskDropReveal_abyssPrivate = undefined;
           pending.controller.abort();
         }),
-      'Could not reveal moved task',
+      uiText('couldNotRevealMovedTask'),
     );
   }
 
@@ -1760,7 +1870,6 @@ export class CenterPanel {
       interactionRevision: taskSearchAddressKey(occurrence.address),
       projection: task,
       occurrence: occurrence.presentation,
-      selected: taskStackRowKey(this.state_abyssPrivate.get('taskStack')) === occurrence.taskKey,
       search: options?.presentation?.(task.root, occurrence.address),
       highlight: options?.highlight,
       onActivate:
@@ -1910,6 +2019,7 @@ export class CenterPanel {
     options: CenterPanelOptions,
     complete: (root: HTMLElement) => void,
   ): void {
+    this.canvasInspector_abyssPrivate = options.canvasInspector;
     this.onRenderComplete_abyssPrivate = complete;
     this.onTaskRowsSettled_abyssPrivate = options.onTaskRowsSettled;
     this.onTaskFooterVisibilityChange_abyssPrivate = options.onTaskFooterVisibilityChange;
@@ -1917,10 +2027,10 @@ export class CenterPanel {
 
   /** Selection permission survives blur, but not a later selection or list context change. */
   captureCreationSelection(): () => boolean {
-    const selection = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const selection = this.state_abyssPrivate.taskActivationGeneration;
     const context = this.captureContextRevision_abyssPrivate;
     return () =>
-      selection === this.state_abyssPrivate.taskSelectionIntentGeneration &&
+      selection === this.state_abyssPrivate.taskActivationGeneration &&
       context === this.captureContextRevision_abyssPrivate;
   }
 
@@ -2174,7 +2284,7 @@ export class CenterPanel {
       {
         kind: 'group',
         key: 'creation-reveal',
-        label: 'Created task',
+        label: uiText('createdTask'),
         count: 1,
         first: rows.taskCount === 0,
       },
@@ -2480,6 +2590,7 @@ export class CenterPanel {
 
   private initializeOwnedUi_abyssPrivate(): void {
     this.taskModal_abyssPrivate = new TaskModal({
+      activeTaskContext: this.state_abyssPrivate.activeTaskContext,
       aiContext: this.aiContext_abyssPrivate,
       recurrenceInput: this.recurrenceInput_abyssPrivate,
       app: this.app_abyssPrivate,
@@ -2540,6 +2651,7 @@ export class CenterPanel {
     this.wholeCardFocus_abyssPrivate = null;
     this.clearCardReturn_abyssPrivate();
     this.captureSessions_abyssPrivate.cancelStaleListCapture();
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
   }
@@ -2554,8 +2666,21 @@ export class CenterPanel {
       : rows.firstOccurrenceOf(physical);
   }
 
+  private rememberOpenedTask_abyssPrivate(task: string | undefined): void {
+    if (task === undefined || !this.isTaskCollection_abyssPrivate()) return;
+    const key = this.listViewControls_abyssPrivate.activeListKey();
+    const recent = this.lastOpenedTasks_abyssPrivate;
+    recent.delete(key);
+    recent.set(key, task);
+    if (recent.size > MAX_SAVED_TASK_VIEWPORTS) {
+      const oldest = recent.keys().next();
+      if (oldest.done !== true) recent.delete(oldest.value);
+    }
+  }
+
   private updateTaskStackSelection_abyssPrivate(): void {
     const stack = this.state_abyssPrivate.get('taskStack');
+    this.rememberOpenedTask_abyssPrivate(taskStackRowKey(stack));
     if (this.state_abyssPrivate.get('mode') === 'statistics')
       this.updateStatisticsEvidenceSelection_abyssPrivate(taskStackRowKey(stack));
     const root = stack[0];
@@ -2592,8 +2717,37 @@ export class CenterPanel {
       );
   }
 
-  private handleStateCommit_abyssPrivate(changed: ReadonlySet<string>): void {
+  private commitReveal_abyssPrivate(changed: ReadonlySet<string>): boolean {
     const revealCommitted = this.taskSearchReveal_abyssPrivate.committed(changed);
+    if (revealCommitted) {
+      const stack = this.state_abyssPrivate.get('taskStack');
+      const selected = stack[stack.length - 1];
+      this.canvasRevealTarget_abyssPrivate =
+        selected === undefined ? undefined : taskNodeRef(selected);
+    }
+    if (this.taskSearchReveal_abyssPrivate.current() === undefined)
+      this.canvasRevealTarget_abyssPrivate = undefined;
+    return revealCommitted;
+  }
+
+  private handleStateCommit_abyssPrivate(changed: ReadonlySet<string>): void {
+    const hadReveal = this.canvasRevealTarget_abyssPrivate !== undefined;
+    const revealCommitted = this.commitReveal_abyssPrivate(changed);
+    if (
+      !hadReveal &&
+      !revealCommitted &&
+      changed.size === 1 &&
+      changed.has('centerFilter') &&
+      this.searchCanvas_abyssPrivate()
+    )
+      return;
+    this.renderCommittedState_abyssPrivate(changed, revealCommitted);
+  }
+
+  private renderCommittedState_abyssPrivate(
+    changed: ReadonlySet<string>,
+    revealCommitted: boolean,
+  ): void {
     const hadCreationInclusion = this.creationInclusion_abyssPrivate !== undefined;
     if (
       ['taskStack', 'selectedList', 'centerFilter', 'centerListViewState', 'mode'].some((key) =>
@@ -2649,6 +2803,7 @@ export class CenterPanel {
   }
 
   private clearTaskSelection_abyssPrivate(): void {
+    this.state_abyssPrivate.selectTaskRows(undefined);
     this.rowSelection_abyssPrivate.clear();
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     this.updateSelectionVisuals_abyssPrivate();
@@ -2688,7 +2843,7 @@ export class CenterPanel {
     event.stopPropagation();
     this.rowSelection_abyssPrivate.selectAll(order, origin, span);
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
-    this.updateSelectionVisuals_abyssPrivate();
+    this.updateSelectionVisuals_abyssPrivate(true);
     return true;
   }
 
@@ -2720,7 +2875,7 @@ export class CenterPanel {
         : this.rowSelection_abyssPrivate.move(direction, order, origin, extend);
     if (next === undefined) return;
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
-    this.updateSelectionVisuals_abyssPrivate();
+    this.updateSelectionVisuals_abyssPrivate(extend);
     if (this.taskSurface_abyssPrivate?.search !== undefined) {
       void this.readyKeyboardTarget_abyssPrivate(next, extend).catch((error: unknown) => {
         this.reportTaskRenderFailure_abyssPrivate(error);
@@ -2748,7 +2903,7 @@ export class CenterPanel {
     const doc = this.el.ownerDocument,
       owner = doc.defaultView,
       opener = doc.activeElement;
-    const intent = this.state_abyssPrivate.taskSelectionIntentGeneration;
+    const intent = this.state_abyssPrivate.taskActivationGeneration;
     const current = (): boolean =>
       !controller.signal.aborted &&
       !compact.identity.signal.aborted &&
@@ -2756,7 +2911,7 @@ export class CenterPanel {
       retained.search === compact &&
       this.rowSelection_abyssPrivate.focus === key &&
       this.isTaskCollection_abyssPrivate() &&
-      this.state_abyssPrivate.taskSelectionIntentGeneration === intent &&
+      this.state_abyssPrivate.taskActivationGeneration === intent &&
       this.keyboardFocusCurrent_abyssPrivate(doc, owner, opener, retained.host);
     const abort = (): void => {
       controller.abort();
@@ -2911,8 +3066,11 @@ export class CenterPanel {
     this.menuIntent_abyssPrivate.abort();
     this.cancelCreationAttempts_abyssPrivate();
     this.taskSearchReveal_abyssPrivate.cancelPulse();
-    if (this.taskSurface_abyssPrivate?.search !== undefined) this.destroyTaskSurface_abyssPrivate();
+    const canvas = this.taskSurface_abyssPrivate?.surface instanceof TaskCanvasSurface;
+    if (canvas || this.taskSurface_abyssPrivate?.search !== undefined)
+      this.destroyTaskSurface_abyssPrivate();
     this.taskSearch_abyssPrivate.onWindowMigrated();
+    if (canvas) this.render_abyssPrivate();
     if (this.state_abyssPrivate.get('mode') === 'statistics')
       this.statistics_abyssPrivate?.render(this.el);
   }
@@ -2927,6 +3085,24 @@ export class CenterPanel {
     if (this.refreshMountedProjects_abyssPrivate(this.state_abyssPrivate.get('mode'))) return;
     if (this.taskSearch_abyssPrivate.refresh(reason)) return;
     this.render_abyssPrivate();
+  }
+
+  refreshLanguage(): void {
+    const shell = this.taskShell_abyssPrivate;
+    if (shell !== null) {
+      shell.filterInput.placeholder = taskSearchPlaceholder();
+      shell.filterInput.setAttribute('aria-label', uiText('searchTasks'));
+      shell.addBar.querySelector('.abyss-add-task-label')?.setText(uiText('addTask'));
+      shell.viewSwitcher.relabelIcons(uiText('taskView'), {
+        list: uiText('listView'),
+        kanban: uiText('kanbanView'),
+        timeline: uiText('timelineView'),
+        canvas: uiText('canvasView'),
+      });
+    }
+    const surface = this.taskSurface_abyssPrivate?.surface;
+    if (surface instanceof TaskCanvasSurface) surface.refreshLanguage();
+    this.refresh('view');
   }
 
   refreshProjectTableSettings(): void {
@@ -3008,6 +3184,7 @@ export class CenterPanel {
   }
 
   private releaseTaskSelection_abyssPrivate(): void {
+    this.state_abyssPrivate.clearTaskRows();
     this.rowSelection_abyssPrivate.clear();
     this.rowSelection_abyssPrivate.bind(NO_TASK_LIST_ROWS);
     this.selectionRows_abyssPrivate = NO_TASK_LIST_ROWS;
@@ -3161,7 +3338,7 @@ export class CenterPanel {
   private renderProjectsMode_abyssPrivate(): void {
     this.el.addClass('abyss-center--projects');
     if (this.projectStore_abyssPrivate == null || this.projectManager_abyssPrivate == null) {
-      this.el.createDiv({ cls: 'abyss-center-empty', text: 'Projects unavailable' });
+      this.el.createDiv({ cls: 'abyss-center-empty', text: uiText('projectsUnavailable') });
       this.onRenderComplete_abyssPrivate(this.el);
       return;
     }
@@ -3211,6 +3388,8 @@ export class CenterPanel {
     return initialRowHeights;
   }
   private hasCompactTasks_abyssPrivate(): boolean {
+    // Graph edges need all source identities, including offscreen endpoints.
+    if (this.taskCollectionView_abyssPrivate() === 'canvas') return false;
     return (
       this.isTaskCollection_abyssPrivate() &&
       ((this.taskCollectionView_abyssPrivate() !== 'list' &&
@@ -3251,10 +3430,56 @@ export class CenterPanel {
       return;
     }
     const tasks = this.getFilteredTasks_abyssPrivate();
-    this.renderWithGrouping_abyssPrivate(scroll, tasks, this.effectiveTagGroups_abyssPrivate());
-    this.renderTaskEmptyState_abyssPrivate(scroll, tasks.length === 0, 'No tasks');
+    const canvas = this.taskCollectionView_abyssPrivate() === 'canvas';
+    const empty = canvas ? this.renderCanvasRows_abyssPrivate(scroll, tasks) : tasks.length === 0;
+    if (!canvas)
+      this.renderWithGrouping_abyssPrivate(scroll, tasks, this.effectiveTagGroups_abyssPrivate());
+    this.renderTaskEmptyState_abyssPrivate(scroll, empty, uiText('noTasks'));
     this.updateSelectionVisuals_abyssPrivate();
     this.completeTaskCardRender_abyssPrivate();
+  }
+
+  private renderCanvasRows_abyssPrivate(
+    scroll: HTMLElement,
+    tasks: readonly TaskNodeSnapshot[],
+  ): boolean {
+    const selection = this.taskCollectionSelection_abyssPrivate();
+    const target = this.canvasRevealTarget_abyssPrivate;
+    const reveal =
+      this.taskSearchReveal_abyssPrivate.current() !== undefined && target !== undefined
+        ? resolveCanvasTask(this.tasks_abyssPrivate?.queries, target)
+        : undefined;
+    const canvas = projectCanvas(
+      tasks,
+      this.tasks_abyssPrivate?.queries,
+      normalizeTaskCanvasSettings(this.taskCollectionState_abyssPrivate().canvas),
+      {
+        statuses: this.statusRegistry_abyssPrivate.all(),
+        projectRoots: typeof selection === 'object' && selection.type === 'project',
+        ...(reveal !== undefined ? { reveal } : {}),
+      },
+    );
+    const rows = indexedRows(
+      [...canvas.nodes].map(([key, task]) => ({
+        kind: 'task' as const,
+        key,
+        taskKey: key,
+        task,
+      })),
+    );
+    const display = this.todayRows_abyssPrivate(rows, this.cardRenderDate_abyssPrivate);
+    this.mountTaskRows_abyssPrivate(scroll, display, this.effectiveTagGroups_abyssPrivate(), {
+      canvas,
+    });
+    if (reveal !== undefined) this.revealCanvasTask_abyssPrivate(canvasKey(reveal));
+    return canvas.nodes.size === 0;
+  }
+  private revealCanvasTask_abyssPrivate(key: string): void {
+    const surface = this.taskSurface_abyssPrivate?.surface;
+    if (!(surface instanceof TaskCanvasSurface)) return;
+    const receipt = this.taskSearchReveal_abyssPrivate;
+    const card = receipt.consumedScroll ? surface.element(key) : surface.revealSearchResult(key);
+    if (card !== undefined) receipt.show(card);
   }
 
   private ensureTaskShell_abyssPrivate(
@@ -3267,17 +3492,18 @@ export class CenterPanel {
       return this.taskShell_abyssPrivate;
     }
     this.clearTaskShell_abyssPrivate();
-    const header = host.createDiv({ cls: 'abyss-center-header' });
+    const header = host.createDiv({ cls: 'abyss-center-header abyss-task-header' });
     const title = header.createEl('h2', { cls: 'abyss-center-title' });
     const controls = header.createDiv({ cls: 'abyss-center-controls' });
     const filterChipsHost = controls.createDiv({ cls: 'abyss-task-collection-filters' });
-    const viewSwitcher = new ViewModeSwitcher<'list' | 'kanban' | 'timeline'>(
+    const viewSwitcher = new ViewModeSwitcher<NonNullable<ListViewState['view']>>(
       controls,
-      'Task view',
+      uiText('taskView'),
       [
-        { value: 'list', label: 'List view', icon: 'list' },
-        { value: 'kanban', label: 'Kanban view', icon: 'columns-3' },
-        { value: 'timeline', label: 'Timeline view', icon: 'gantt-chart' },
+        { value: 'list', label: uiText('listView'), icon: 'list' },
+        { value: 'kanban', label: uiText('kanbanView'), icon: 'columns-3' },
+        { value: 'timeline', label: uiText('timelineView'), icon: 'gantt-chart' },
+        { value: 'canvas', label: uiText('canvasView'), icon: 'network' },
       ],
       {
         onSelect: (view) => {
@@ -3324,6 +3550,11 @@ export class CenterPanel {
     );
     const viewState = this.taskCollectionState_abyssPrivate();
     shell.viewSwitcher.update(viewState.view ?? 'list');
+    shell.controls.toggleClass('is-canvas', viewState.view === 'canvas');
+    shell.viewButton.setAttribute(
+      'aria-label',
+      viewState.view === 'canvas' ? uiText('canvasOptions') : uiText('sortGroupOptions'),
+    );
     shell.viewButton.toggleClass(
       'abyss-view-state-btn--active',
       isListViewOptionsCustomized(viewState, this.listViewControls_abyssPrivate.activeListKey()),
@@ -3351,8 +3582,8 @@ export class CenterPanel {
       cls: 'abyss-center-search',
       attr: {
         type: 'text',
-        placeholder: Platform.isMacOS ? 'Search (⌘+F)' : 'Search (Ctrl+F)',
-        'aria-label': 'Search tasks',
+        placeholder: taskSearchPlaceholder(),
+        'aria-label': uiText('searchTasks'),
       },
     });
     searchInput.value = this.taskCollectionQuery_abyssPrivate();
@@ -3384,16 +3615,40 @@ export class CenterPanel {
   ): void {
     // The anchored editor ignores presses on its own anchor, so close it before the modal opens.
     this.dismissRecurrenceEditor_abyssPrivate();
-    this.taskModal_abyssPrivate?.open(source.root);
+    if (source.target.type === 'subtask')
+      this.taskModal_abyssPrivate?.open(source.root, undefined, source.target);
+    else this.taskModal_abyssPrivate?.open(source.root);
     const modal = activeDocument.querySelector<HTMLElement>('.abyss-modal');
     if (modal == null) return;
     const context = modal.createDiv({
       cls: 'abyss-forecast-source-context',
-      text: `Forecast for ${referenceDate}`,
+      text: uiText('forecastForValue', { referenceDate }),
     });
     modal.prepend(context);
   }
 
+  private todayRows_abyssPrivate(
+    grouped: TaskListRows<TaskNodeSnapshot>,
+    today: LocalDate,
+  ): TaskListRows<TaskNodeSnapshot> {
+    if (this.taskCollectionSelection_abyssPrivate() !== 'today') return grouped;
+    return indexedRows(
+      Array.from(grouped.slice(0, grouped.rowCount), (row) => {
+        if (row.kind === 'group') return row;
+        const occurrence = todayTaskOccurrence(row.task.node, today);
+        return occurrence === undefined
+          ? row
+          : {
+              ...row,
+              presentation: {
+                kind: 'today' as const,
+                displayDate: occurrence.displayDate,
+                completion: occurrence.completion,
+              },
+            };
+      }),
+    );
+  }
   private renderWithGrouping_abyssPrivate(
     container: HTMLElement,
     tasks: TaskNodeSnapshot[],
@@ -3401,8 +3656,10 @@ export class CenterPanel {
   ): void {
     const vs = taskCollectionListState(this.taskCollectionState_abyssPrivate());
     const today = localDate(window.moment().format('YYYY-MM-DD'));
-    const todayList = this.taskCollectionSelection_abyssPrivate() === 'today';
+    const selection = this.taskCollectionSelection_abyssPrivate();
+    const todayList = selection === 'today';
     const grouping = taskListGrouping(vs.groupBy, {
+      selection,
       todayList,
       today,
       tomorrow: window.moment().add(1, 'day').format('YYYY-MM-DD'),
@@ -3410,24 +3667,7 @@ export class CenterPanel {
       outgoingLinks: this.outgoingLinks_abyssPrivate,
     });
     const grouped = buildTaskNodeListRows(tasks, grouping);
-    const rows = todayList
-      ? indexedRows(
-          Array.from(grouped.slice(0, grouped.rowCount), (row) => {
-            if (row.kind === 'group') return row;
-            const occurrence = todayTaskOccurrence(row.task.node, today);
-            return occurrence === undefined
-              ? row
-              : {
-                  ...row,
-                  presentation: {
-                    kind: 'today' as const,
-                    displayDate: occurrence.displayDate,
-                    completion: occurrence.completion,
-                  },
-                };
-          }),
-        )
-      : grouped;
+    const rows = this.todayRows_abyssPrivate(grouped, today);
     const inclusion = this.creationInclusion_abyssPrivate;
     if (
       inclusion !== undefined &&
@@ -3455,6 +3695,33 @@ export class CenterPanel {
     options: TaskRowOptions = {},
   ): void {
     this.updateTaskSurface_abyssPrivate(container, rows, tagGroups, options);
+  }
+
+  private collectionRows_abyssPrivate(
+    rows: TaskListRows<TaskNodeSnapshot>,
+    surface: TaskCollectionSurface<SurfaceTask>,
+    graph: CanvasGraph | undefined,
+  ): TaskListRows<TaskNodeSnapshot> {
+    if (surface instanceof TaskCanvasSurface && graph !== undefined) {
+      const settings = normalizeTaskCanvasSettings(this.taskCollectionState_abyssPrivate().canvas);
+      surface.setModel(
+        graph,
+        settings,
+        settings.branchOrder === true
+          ? undefined
+          : taskNodeSortComparison({
+              tasks: [...graph.nodes.values()],
+              outgoingLinks: this.outgoingLinks_abyssPrivate,
+              selection: this.taskCollectionSelection_abyssPrivate(),
+              viewState: taskCollectionListState(this.taskCollectionState_abyssPrivate()),
+              settings: this.settings_abyssPrivate,
+              today: this.cardRenderDate_abyssPrivate,
+              nowMs: this.cardRenderNowMs_abyssPrivate,
+            }),
+      );
+      return surface.selectable(rows);
+    }
+    return this.prepareCollectionRows_abyssPrivate(rows);
   }
 
   private updateTaskSurface_abyssPrivate(
@@ -3499,7 +3766,11 @@ export class CenterPanel {
         options,
       };
     }
-    const displayRows = this.prepareCollectionRows_abyssPrivate(rows);
+    const displayRows = this.collectionRows_abyssPrivate(
+      rows,
+      this.taskSurface_abyssPrivate.surface,
+      options.canvas,
+    );
     this.bindSnapshotSelection_abyssPrivate(displayRows);
     this.invalidateTaskInteractions_abyssPrivate(displayRows);
     const retained = this.taskSurface_abyssPrivate;
@@ -3767,18 +4038,17 @@ export class CenterPanel {
   ): Parameters<TaskCardMount['update']>[2] {
     const options = this.taskSurface_abyssPrivate?.options;
     const view = this.taskCollectionState_abyssPrivate();
-    const lines =
-      this.taskCollectionView_abyssPrivate() === 'timeline'
-        ? normalizeTaskTimelineSettings(view.timeline).descriptionLines
-        : normalizeTaskKanbanSettings(view.kanban).descriptionLines;
+    const layout = this.taskCollectionView_abyssPrivate();
+    let lines = normalizeTaskKanbanSettings(view.kanban).descriptionLines;
+    if (layout === 'canvas') lines = normalizeTaskCanvasSettings(view.canvas).descriptionLines;
+    if (layout === 'timeline')
+      lines = normalizeTaskTimelineSettings(view.timeline).descriptionLines;
     return {
       projection: task,
       fullDescription:
         this.taskCollectionView_abyssPrivate() !== 'list' && (lines === 2 || lines === 'full'),
       ...(occurrence === undefined ? {} : { occurrence }),
-      selected:
-        taskStackRowKey(this.state_abyssPrivate.get('taskStack')) ===
-        taskStackRowKey([task.root, ...task.path]),
+      selected: this.detailOccurrenceKey_abyssPrivate() === rowKey,
       showDelete: false,
       rowKey,
       get renderScope() {
@@ -3896,7 +4166,7 @@ export class CenterPanel {
       report(error);
       return;
     }
-    new Notice('Could not render task list. Refresh the view to retry.');
+    new Notice(uiText('couldNotRenderTaskListRefreshThe'));
     console.error('[abyss-tasks] Could not render task list', {
       kind: error instanceof Error ? error.name : typeof error,
     });
@@ -4005,7 +4275,10 @@ export class CenterPanel {
         context.onActivate?.(currentTask());
       });
     }
-    this.mountTaskCardDrag_abyssPrivate(card, currentTask, component, currentProjection);
+    this.mountTaskCardDrag_abyssPrivate(card, currentTask, component, {
+      key: rowKey,
+      current: currentProjection,
+    });
     component.registerDomEvent(card, 'contextmenu', (event) => {
       this.handleTaskContextMenu_abyssPrivate(event, card, currentProjection(), rowKey);
     });
@@ -4020,13 +4293,13 @@ export class CenterPanel {
     this.taskCommands_abyssPrivate.retireSelectionEvidence();
     if (event.ctrlKey || event.metaKey) {
       this.rowSelection_abyssPrivate.toggle(key);
-      this.updateSelectionVisuals_abyssPrivate();
+      this.updateSelectionVisuals_abyssPrivate(true);
       this.focusTaskKey_abyssPrivate(key);
       return;
     }
     if (event.shiftKey) {
       this.rowSelection_abyssPrivate.extendTo(key, this.listOrder_abyssPrivate());
-      this.updateSelectionVisuals_abyssPrivate();
+      this.updateSelectionVisuals_abyssPrivate(true);
       this.focusTaskKey_abyssPrivate(key);
       return;
     }
@@ -4053,17 +4326,16 @@ export class CenterPanel {
     card: HTMLElement,
     currentTask: () => TaskSnapshot,
     component: Component,
-    currentProjection = () => rootTaskNodeSnapshot(currentTask()),
+    source: { key: string; current: () => TaskNodeSnapshot },
   ): void {
-    if (isForecastCalendarTask(currentTask())) return;
-    const rowKey = this.isTaskKanban_abyssPrivate()
-      ? this.eventTaskCardKey_abyssPrivate(card)
-      : undefined;
-    if (rowKey !== undefined)
-      this.statusPublication_abyssPrivate.captureDrag(card, {
-        key: rowKey,
-        current: currentProjection,
-      });
+    if (
+      isForecastCalendarTask(currentTask()) ||
+      this.taskCollectionView_abyssPrivate() === 'canvas'
+    )
+      return;
+    const { key: rowKey, current: currentProjection } = source;
+    const kanban = this.isTaskKanban_abyssPrivate();
+    if (kanban) this.statusPublication_abyssPrivate.captureDrag(card, source);
     card.setAttribute('draggable', 'true');
     component.register(() => {
       if (card.hasClass('abyss-dragging')) this.endTaskDrag_abyssPrivate?.();
@@ -4076,6 +4348,7 @@ export class CenterPanel {
       this.endTaskDrag_abyssPrivate = startTaskNodeDrag(this.state_abyssPrivate, this.el, card, {
         payload: {
           source: 'center-card',
+          ...(kanban && { rowKey }),
           task: currentProjection(),
         },
         onEnd: () => {
@@ -4499,6 +4772,9 @@ export class CenterPanel {
     return [
       ...selectTaskNodes({
         tasks,
+        isBlocked: (node) =>
+          (this.tasks_abyssPrivate?.queries.dependencySummary(node.target).activeBlockedByCount ??
+            0) > 0,
         outgoingLinks: this.outgoingLinks_abyssPrivate,
         selection,
         viewState,
@@ -4507,7 +4783,7 @@ export class CenterPanel {
         // The clock this render pass already read, so sorting by tracked time and the badges it
         // orders agree on one instant instead of each asking the ticker again.
         nowMs: this.cardRenderNowMs_abyssPrivate,
-        textQuery: this.taskCollectionQuery_abyssPrivate(),
+        textQuery: viewState.view === 'canvas' ? '' : this.taskCollectionQuery_abyssPrivate(),
       }),
     ];
   }
@@ -4525,32 +4801,16 @@ export class CenterPanel {
     return this.formatDate_abyssPrivate(value, referenceDate);
   }
 
-  private formatDate_abyssPrivate(d: string, referenceDate?: string): string {
-    const reference = referenceDate === undefined ? moment() : moment(referenceDate, 'YYYY-MM-DD');
-    const today = reference.format('YYYY-MM-DD');
-    const tomorrow = reference.clone().add(1, 'day').format('YYYY-MM-DD');
-    if (d === today) return 'Today';
-    if (d === tomorrow) return 'Tomorrow';
-    const m = moment(d, 'YYYY-MM-DD');
-    const diff = m.diff(reference, 'days');
-    if (diff > -7 && diff < 7) return m.format('ddd D MMM');
-    return m.format('D MMM');
+  private formatDate_abyssPrivate(value: string, referenceDate?: string): string {
+    return formatDateForCapture(value, referenceDate);
   }
 
   getDateClassForCapture(value: string, referenceDate?: string): string {
     return this.getDateClass_abyssPrivate(value, referenceDate);
   }
 
-  private getDateClass_abyssPrivate(d: string, referenceDate?: string): string {
-    const reference = referenceDate === undefined ? moment() : moment(referenceDate, 'YYYY-MM-DD');
-    const today = reference.format('YYYY-MM-DD');
-    if (d < today) return 'is-overdue';
-    if (d === today) return 'is-today';
-    const tomorrow = reference.clone().add(1, 'day').format('YYYY-MM-DD');
-    if (d === tomorrow) return 'is-tomorrow';
-    const dayAfter = reference.clone().add(2, 'days').format('YYYY-MM-DD');
-    if (d === dayAfter) return 'is-soon';
-    return '';
+  private getDateClass_abyssPrivate(value: string, referenceDate?: string): string {
+    return getDateClassForCapture(value, referenceDate);
   }
 
   private getTagColor_abyssPrivate(
@@ -4851,7 +5111,17 @@ export class CenterPanel {
     this.updateTaskStackSelection_abyssPrivate();
   }
 
-  private updateSelectionVisuals_abyssPrivate(): void {
+  private publishRowSelection_abyssPrivate(count: number, row: SurfaceTask | undefined): void {
+    if (count > 1) this.state_abyssPrivate.selectTaskRows('ambiguous');
+    else if (row === undefined) this.state_abyssPrivate.selectTaskRows(undefined);
+    else if ('root' in row) this.state_abyssPrivate.selectTaskRows(row.target);
+    else
+      this.state_abyssPrivate.selectTaskRows(
+        this.mountedProjection_abyssPrivate(row.key)?.target ?? row.address,
+      );
+  }
+
+  private updateSelectionVisuals_abyssPrivate(explicit = false): void {
     this.menuIntent_abyssPrivate.abort();
     this.patchMountedSelection_abyssPrivate();
     const live =
@@ -4861,10 +5131,16 @@ export class CenterPanel {
         attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
       });
     const order = this.listOrder_abyssPrivate();
-    const count = this.rowSelection_abyssPrivate.selectedNodes(order).length;
+    const selected = this.rowSelection_abyssPrivate.selectedNodes(order);
+    const count = selected.length;
+    if (explicit) this.publishRowSelection_abyssPrivate(count, selected[0]?.task);
+    else if (count === 0) this.state_abyssPrivate.clearTaskRows();
     if (count !== this.lastAnnouncedSelectionCount_abyssPrivate) {
       this.lastAnnouncedSelectionCount_abyssPrivate = count;
-      live.textContent = `${count} ${count === 1 ? 'task' : 'tasks'} selected`;
+      live.textContent = uiText('valueValueSelected', {
+        count,
+        value2: countWord('task', count),
+      });
     }
   }
 
@@ -4885,7 +5161,7 @@ export class CenterPanel {
       const description = selectedState ?? card.createDiv({ cls: 'abyss-selected-state' });
       description.addClass('abyss-sr-only');
       description.id = selectedStateId;
-      description.textContent = 'Selected';
+      description.textContent = uiText('selected');
       const describedBy = (card.getAttribute('aria-describedby') ?? '')
         .split(/\s+/)
         .filter(Boolean);

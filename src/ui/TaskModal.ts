@@ -1,6 +1,8 @@
 import { Modal, Notice, Scope, type App } from 'obsidian';
+import type { ActiveTaskContext } from '../app/ActiveTaskContext';
 import { AppState } from '../app/AppState';
 import { createBrowserTaskScheduler } from '../browserTaskScheduler';
+import { uiText } from '../languages/messages';
 import { RightPanel, type RightPanelMutationLifecycle } from '../panels/RightPanel';
 import type { ShowInTaskList } from '../panels/right/inspectorTypes';
 import type { CalendarSettings } from '../settings/types';
@@ -38,6 +40,7 @@ import {
   type RightPanelDraftBundle,
   type TaskListDraftHandoff,
 } from './taskDraftContinuity';
+import { restoreTaskFocus } from './taskPresentationIdentity';
 import {
   isCurrentTaskSelectionSnapshot,
   rebuildTaskSelection,
@@ -54,6 +57,7 @@ import { TrackingTicker } from './timeTracking/TrackingTicker';
 import { createTrackingActions } from './timeTracking/trackingActions';
 
 interface TaskModalOptions {
+  readonly activeTaskContext?: ActiveTaskContext | undefined;
   readonly aiContext?: TaskContextAction | undefined;
   readonly recurrenceInput?: RecurrenceInputParser | undefined;
   readonly onTaskListDraftHandoff?: TaskListDraftHandoff | undefined;
@@ -90,7 +94,7 @@ class TaskModalHost extends Modal {
     this.scope = new Scope(app.scope);
     this.containerEl.addClass('abyss-modal-backdrop');
     this.modalEl.addClass('abyss-modal', 'abyss-scroll-root');
-    this.modalEl.setAttribute('aria-label', 'Task details');
+    this.modalEl.setAttribute('aria-label', uiText('taskDetails'));
     this.modalEl.setAttribute('role', 'dialog');
     this.modalEl.setAttribute('aria-modal', 'true');
   }
@@ -105,6 +109,7 @@ class TaskModalHost extends Modal {
 }
 
 export class TaskModal {
+  private readonly activeTaskContext_abyssPrivate: ActiveTaskContext | undefined;
   private readonly app_abyssPrivate: App;
   private readonly recurrenceInput_abyssPrivate: RecurrenceInputParser | undefined;
   private readonly statusRegistry_abyssPrivate: StatusRegistry;
@@ -135,6 +140,7 @@ export class TaskModal {
   private readonly hierarchyContinuations_abyssPrivate = new Map<object, HierarchyContinuation>();
 
   constructor(options: TaskModalOptions) {
+    this.activeTaskContext_abyssPrivate = options.activeTaskContext;
     this.recurrenceInput_abyssPrivate = options.recurrenceInput;
     const {
       app,
@@ -180,14 +186,20 @@ export class TaskModal {
     const active = this.ownerDoc_abyssPrivate.activeElement;
     this.opener_abyssPrivate =
       isRealmHTMLElement(active) && active !== this.ownerDoc_abyssPrivate.body ? active : null;
-    this.innerState_abyssPrivate = new AppState();
+    this.innerState_abyssPrivate = new AppState(this.activeTaskContext_abyssPrivate);
     this.innerState_abyssPrivate.set('taskStack', selection);
-    this.selectionUnsub_abyssPrivate = this.innerState_abyssPrivate.on('taskStack', (stack) => {
+    const openingState = this.innerState_abyssPrivate;
+    const offStack = openingState.on('taskStack', (stack) => {
       if (this.ownedWriteRef_abyssPrivate == null) return;
       const ref = stack[0] != null ? rootTaskRef(stack[0]) : undefined;
       if (ref == null || !this.sameRef_abyssPrivate(ref, this.ownedWriteRef_abyssPrivate))
         this.ownedWriteRef_abyssPrivate = undefined;
     });
+
+    this.selectionUnsub_abyssPrivate = () => {
+      offStack();
+      openingState.releaseActiveTask();
+    };
 
     const host = new TaskModalHost(
       this.app_abyssPrivate,
@@ -213,7 +225,6 @@ export class TaskModal {
     }
 
     const panelEl = host.contentEl.createDiv({ cls: 'abyss-right abyss-modal-body' });
-    const openingState = this.innerState_abyssPrivate;
     const scope = host.scope;
     this.innerPanel_abyssPrivate = new RightPanel({
       recurrenceInput: this.recurrenceInput_abyssPrivate,
@@ -259,7 +270,7 @@ export class TaskModal {
       if (this.innerState_abyssPrivate !== openingState) return;
       const drafts = this.innerPanel_abyssPrivate?.captureDraftHandoff();
       if (drafts !== undefined && (isDirtyDraftBundle(drafts.live) || drafts.detached.length > 0)) {
-        new Notice('Finish editing before opening AI context.');
+        new Notice(uiText('finishEditingBeforeOpeningAiContext'));
         return;
       }
       this.close();
@@ -369,7 +380,7 @@ export class TaskModal {
       this.backdropEl_abyssPrivate?.contains(active) === true;
     this.close();
     if (allowed && opener?.isConnected === true && opener.ownerDocument === doc)
-      opener.focus({ preventScroll: true });
+      restoreTaskFocus(opener, true);
   }
 
   close(): void {

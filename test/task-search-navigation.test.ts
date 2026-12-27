@@ -7,6 +7,7 @@ import { indexedRows } from '../src/panels/task-list/taskListRows';
 import { TaskSearchRows } from '../src/panels/task-list/TaskSearchRows';
 import { ProjectStore } from '../src/projects/ProjectStore';
 import { DEFAULT_SETTINGS, getListViewDefaults } from '../src/settings/defaults';
+import { defaultTaskCanvasSettings } from '../src/task-lists/taskCanvasSettings';
 import type { TaskSearchAddress } from '../src/tasks';
 import { TaskSearchError, localDate } from '../src/tasks';
 import { TaskSearchService } from '../src/tasks/infrastructure/search/TaskSearchService';
@@ -646,6 +647,94 @@ it('uses shared card Enter activation and never selects a range for Search', asy
     h.dispose();
   }
 });
+
+it('highlights local Canvas matches without filtering, moving the camera or querying the index again', async () => {
+  const h = await mountCanonicalSearchUi(
+    { 'tasks.md': '- [ ] Needle 🆔 a\n- [ ] Other ⛔ a\n- [ ] More NEEDLE\n- [ ] Plain' },
+    structuredClone(DEFAULT_SETTINGS),
+    'tasks',
+  );
+  try {
+    h.state.set('centerListViewState', { ...h.state.get('centerListViewState'), view: 'canvas' });
+    const root = h.root;
+    const input = expectDefined(root.querySelector<HTMLInputElement>('.abyss-center-search'));
+    const plane = expectDefined(root.querySelector<HTMLElement>('.abyss-canvas-plane'));
+    const original = plane.style.transform;
+    const cards = () => [...root.querySelectorAll('.abyss-canvas-node')];
+    const before = cards();
+    expect(before).toHaveLength(4);
+    const list = vi.spyOn(h.index, 'listNodes');
+    const type = (query: string) => {
+      input.value = query;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    expect(root.querySelector('.abyss-canvas-matches')).toBeNull();
+    type('nEeDle');
+    expect(root.querySelectorAll('.abyss-canvas-plane .is-match')).toHaveLength(1);
+    expect(root.querySelectorAll('.abyss-canvas-rail .is-match')).toHaveLength(1);
+    expect(root.querySelector('.abyss-canvas-matches')?.textContent).toBe('2');
+    expect(cards()).toEqual(before);
+    type('missing');
+    expect(root.querySelectorAll('.abyss-canvas-node.is-match')).toHaveLength(0);
+    expect(root.querySelector('.abyss-canvas-matches')?.textContent).toBe('0');
+    expect(plane.style.transform).toBe(original);
+    expect(cards()).toEqual(before);
+    type('needle');
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+    );
+    const counter = expectDefined(
+      root.querySelector<HTMLButtonElement>('.abyss-canvas-stage .abyss-canvas-matches'),
+    );
+    expect(counter.textContent).toBe('2/2');
+    expect(root.querySelector('.abyss-canvas-rail .is-search-revealed')).not.toBeNull();
+    counter.click();
+    expect(counter.textContent).toBe('1/2');
+    expect(root.querySelector('.abyss-canvas-rail .is-search-revealed')).toBeNull();
+    expect(root.querySelector('.abyss-canvas-plane .is-search-revealed')).not.toBeNull();
+    type('plain');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(root.querySelector<HTMLElement>('.abyss-canvas-strip')?.scrollLeft).toBeGreaterThan(0);
+    type('');
+    expect(root.querySelector('.abyss-canvas-matches')).toBeNull();
+    expect(root.querySelector('.abyss-canvas-node.is-match')).toBeNull();
+    expect(root.querySelector('.is-search-revealed')).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    h.dispose();
+  }
+});
+
+it.each([true, false])(
+  'reveals a filtered search target without changing Canvas settings (tray=%s)',
+  async (showUnlinked) => {
+    const h = await navigationSearchHarness();
+    try {
+      h.index.installCommittedContent('a.md', '- [ ] needle #outside');
+      await h.completed();
+      const inbox = expectDefined(h.settings.listViewStates?.['inbox']);
+      Object.assign(inbox, {
+        view: 'canvas',
+        canvas: { ...defaultTaskCanvasSettings(), showUnlinked },
+        filters: [{ type: 'tag', value: '#absent' }],
+        canvasViewport: { centerX: 1234, centerY: 500, scale: 1 },
+      });
+      const before = structuredClone(inbox);
+      expectDefined(h.root.querySelector<HTMLElement>('.abyss-task-card')).click();
+      await vi.waitFor(() => {
+        expect(h.state.get('mode')).toBe('tasks');
+      });
+      await vi.waitFor(() => {
+        expect(h.root.querySelector('.is-search-revealed')?.textContent).toContain('needle');
+        if (!showUnlinked)
+          expect(h.root.querySelector('.abyss-canvas-plane .is-search-revealed')).not.toBeNull();
+      });
+      expect(h.settings.listViewStates?.['inbox']).toEqual(before);
+    } finally {
+      h.dispose();
+    }
+  },
+);
 
 it('temporarily includes an excluded completed target without changing saved filters', async () => {
   const h = await navigationSearchHarness();

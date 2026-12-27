@@ -98,6 +98,10 @@ void ordinaryObject;
 `;
 // These source-shaped fixtures independently enumerate the audited operation owners.
 const allowed = [
+  ['src/mcp/settings.ts', 'McpService', 'storeHistory', 'App.saveLocalStorage'],
+  ['src/mcp/settings.ts', 'McpService', 'retireLegacy', 'App.saveLocalStorage'],
+  ['src/mcp/settings.ts', 'McpService', 'issue', 'SecretStorage.setSecret'],
+  ['src/mcp/settings.ts', 'McpService', 'readToken', 'SecretStorage.getSecret'],
   ['src/ai/providers/ChatGptPlan.ts', 'ChatGptPlan', 'write', 'SecretStorage.setSecret'],
   ['src/ai/providers/ChatGptPlan.ts', 'ChatGptPlan', 'read', 'SecretStorage.getSecret'],
   ['src/ai/providers/ProviderSecrets.ts', 'ProviderSecrets', 'store', 'SecretStorage.setSecret'],
@@ -221,6 +225,7 @@ for (const [file, className] of allowed) {
     .filter(([candidate]) => candidate === file)
     .map(([, , method, api]) => {
       const statements = {
+        'App.saveLocalStorage': "app.saveLocalStorage('abyss-tasks-mcp', {});",
         'SecretStorage.setSecret':
           "app.secretStorage.setSecret('abyss-tasks-openai-api-key', 'synthetic');",
         'SecretStorage.getSecret': "app.secretStorage.getSecret('abyss-tasks-openai-api-key');",
@@ -237,6 +242,22 @@ for (const [file, className] of allowed) {
     });
   sourceMap.set(repoFile(file), `${prelude}export class ${className} { ${methods.join('\n')} }`);
 }
+sourceMap.set(
+  repoFile('src/languages/ObsidianLocaleStorage.ts'),
+  `${prelude}
+export class ObsidianLocaleStorage {
+  async ensureDirectory() {
+    await app.vault.adapter.mkdir('locales');
+  }
+  async replace() {
+    await app.vault.adapter.write('locales/ru.json', '{}');
+    await app.vault.adapter.process('locales/ru.json', previous => previous);
+  }
+  async remove() {
+    await app.vault.adapter.remove('locales/zh.json');
+  }
+}`,
+);
 sourceMap.set(
   repoFile('src/rules/ObsidianRuleStorage.ts'),
   `${prelude}
@@ -365,9 +386,10 @@ describe('resolved Obsidian storage authority', () => {
           ...allowed.map(([file]) => file),
           'src/main.ts',
           'src/rules/ObsidianRuleStorage.ts',
+          'src/languages/ObsidianLocaleStorage.ts',
         ]),
       ].flatMap(accesses);
-      expect(found).toHaveLength(28);
+      expect(found).toHaveLength(36);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,
@@ -427,6 +449,18 @@ describe('resolved Obsidian storage authority', () => {
       'src/integrations/noteApi.ts',
       'commitPreparedSection',
       'await app.vault.process(file, text => text);',
+    ],
+    [
+      'src/languages/ObsidianLocaleStorage.ts',
+      'replace',
+      "await app.vault.adapter.remove('locales/ru.json');",
+      'ObsidianLocaleStorage',
+    ],
+    [
+      'src/languages/ObsidianLocaleStorage.ts',
+      'remove',
+      "await app.vault.adapter.write('locales/ru.json', '{}');",
+      'ObsidianLocaleStorage',
     ],
     [
       'src/rules/ObsidianRuleStorage.ts',
@@ -516,7 +550,7 @@ describe('resolved Obsidian storage authority', () => {
           .map((source) => source.fileName),
       ).toEqual([]);
       const found = collectStorageAccesses(sourceProgram, sourceFiles);
-      expect(found).toHaveLength(28);
+      expect(found).toHaveLength(36);
       expect(storageAuthorityViolations(found, STORAGE_AUTHORIZATIONS)).toEqual([]);
     },
     TYPESCRIPT_PROGRAM_TIMEOUT_MS,

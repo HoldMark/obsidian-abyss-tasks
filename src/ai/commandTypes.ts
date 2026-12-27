@@ -8,12 +8,22 @@ import type {
   ProjectFieldAssignmentV1,
   ProjectSchemaV1,
   TaskCreateTreeV1,
+  TaskDependenciesV1,
+  TaskDependencyPreviewV1,
   TaskPatchV1,
   TasksApiV1,
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
-import { commandDiagnostic } from './commandMessages';
+import { ClientFailure } from '../apiClient/failure';
+import {
+  commandDiagnostic,
+  commandEnglish,
+  commandRef,
+  displayCommand,
+  type CommandContent,
+  type CommandRef,
+} from './commandMessages';
 import type { notePrepareSchema, noteReadRequestSchema, prepareSchema } from './commandSchemas';
 
 export type CommandNoteRead = NoteReadPageV1 & {
@@ -24,6 +34,7 @@ export type CommandNoteRead = NoteReadPageV1 & {
 export type CommandStatusKind =
   'thinking' | 'searching' | 'ready' | 'question' | 'writing' | 'saved' | 'error';
 interface CommandStatus {
+  readonly ref?: CommandRef | null;
   readonly kind: CommandStatusKind;
   readonly message: string;
 }
@@ -45,6 +56,11 @@ export type CommandFocusContinuations = ReadonlyMap<
   { target: string; revision: string } | null
 >;
 export type CommandChange =
+  | {
+      readonly kind: 'dependencies';
+      readonly providerEpoch: string;
+      readonly preview: TaskDependencyPreviewV1;
+    }
   | { readonly kind: 'task'; readonly plan: ContentPlanV1 }
   | { readonly kind: 'note'; readonly plan: NotePlanV1 }
   | {
@@ -125,6 +141,7 @@ export interface CommandJournalEntry {
   readonly errorMessage?: string;
 }
 interface CommandExchange {
+  readonly ref?: CommandRef | null;
   readonly role: 'user' | 'agent';
   readonly text: string;
 }
@@ -141,13 +158,13 @@ export interface CommandSubmissionBasis {
 }
 /** Runtime-only proof from the surface that initiated this submission. */
 export type CommandNoteReview = (basis: CommandSubmissionBasis) => boolean;
-export type CommandPendingTransition =
-  | {
-      readonly kind: 'focus';
-      readonly target: readonly CommandFocus[];
-      readonly previousQuestion?: string | null;
-    }
-  | { readonly kind: 'new-session'; readonly previousQuestion?: string | null };
+export type CommandPendingTransition = (
+  | { readonly kind: 'focus'; readonly target: readonly CommandFocus[] }
+  | { readonly kind: 'new-session' }
+) & {
+  readonly previousQuestion?: string | null;
+  readonly previousQuestionRef?: CommandRef | null;
+};
 export type CommandTransitionDisposition = 'save' | 'keep' | 'discard' | 'cancel';
 export interface CommandTransitionBasis extends CommandSubmissionBasis {
   readonly pendingTransition: CommandPendingTransition;
@@ -162,6 +179,8 @@ export interface CommandRevealRequest {
   readonly revision: string;
 }
 export interface CommandSessionSnapshot {
+  /** Latest graph read per task for this turn only. Never restored as edit authority. */
+  readonly dependencyReads?: readonly TaskDependenciesV1[];
   readonly voiceMode?: 'manual' | 'continuous';
   readonly reveal?: CommandRevealRequest;
   readonly presentation?: { readonly proposalRevision: number; readonly changes: 'cumulative' };
@@ -192,6 +211,7 @@ export interface CommandSessionSnapshot {
   };
   readonly exchanges: readonly CommandExchange[];
   readonly activeQuestion: string | null;
+  readonly activeQuestionRef?: CommandRef | null;
   readonly status: CommandStatus;
   readonly proposal: CommandProposal;
   readonly journal: readonly CommandJournalEntry[];
@@ -260,14 +280,26 @@ export interface CommandResearchPort {
 export class CommandFailure extends Error {
   constructor(
     readonly code: string,
-    message: string,
+    readonly content: CommandContent,
   ) {
-    super(commandDiagnostic(message));
+    super(commandEnglish(content));
     this.name = 'CommandFailure';
+  }
+  get displayMessage(): string {
+    return displayCommand(
+      this.message,
+      typeof this.content === 'string' ? undefined : this.content,
+    );
   }
 }
 export function required<T>(value: T | undefined): T {
   if (value === undefined)
-    throw new CommandFailure('UNSUPPORTED', 'This operation is unavailable.');
+    throw new CommandFailure('UNSUPPORTED', commandRef('operationUnavailable'));
   return value;
+}
+
+export function rethrowClientFailure(error: unknown): never {
+  if (error instanceof ClientFailure)
+    throw new CommandFailure(error.code, commandDiagnostic(error));
+  throw error;
 }

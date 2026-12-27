@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskKanbanColumn, TaskKanbanModel } from '../../task-lists/taskKanbanModel';
 import {
@@ -51,7 +52,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
   readonly #owners = new Map<string, Column<T>>();
   readonly #expanded = new Set<string>();
   readonly #nativeObservers = new Set<NativeObserver>();
-  #model: TaskKanbanModel<T> = { rows: indexedRows([]), columns: [] };
+  #model: TaskKanbanModel<T> = { rows: indexedRows([]), columns: [], groupStatuses: false };
   #settings = defaultTaskKanbanSettings();
   #owner: Window | null = null;
   #resize: ResizeObserver | undefined;
@@ -112,11 +113,13 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
     this.#owners.clear();
     this.options.host.dataset['descriptionLines'] = String(this.#settings.descriptionLines);
     this.options.host.toggleClass('abyss-task-kanban--hide-metadata', !this.#settings.showMetadata);
+    this.options.host.toggleClass('abyss-task-kanban--grouped', this.#model.groupStatuses);
     let previous: HTMLElement | undefined;
     for (const model of this.#model.columns) {
       const column = this.#columns.get(model.key) ?? this.#createColumn(model);
       this.#replaceModel(column, model);
       this.#columns.set(model.key, column);
+      column.element.toggleClass('is-group-start', model.startsGroup);
       this.#updateHeader(column);
       const before =
         previous === undefined ? this.options.host.firstElementChild : previous.nextElementSibling;
@@ -243,7 +246,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
   #updateHeader(column: Column<T>): void {
     const { model } = column;
     column.label.setText(model.label);
-    column.count.setText(String(model.rows.taskCount));
+    column.count.setText(String(model.rows.physicalTaskCount));
     column.marker.dataset['statusType'] = model.status?.type ?? 'todo';
     column.marker.dataset['status'] = model.status?.type === 'done' ? 'done' : 'other';
     column.marker.empty();
@@ -251,11 +254,14 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       setIcon(column.marker, model.status.icon);
     const collapsed = this.#collapsed(column);
     column.element.toggleClass('is-collapsed', collapsed);
-    column.toggle.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} ${model.label}`);
+    column.toggle.setAttribute(
+      'aria-label',
+      `${collapsed ? uiText('expand') : uiText('collapse')} ${model.label}`,
+    );
     column.toggle.setAttribute('aria-expanded', String(!collapsed));
     setIcon(column.toggle, collapsed ? 'chevron-right' : 'chevron-left');
     column.create.hidden = model.status === undefined || this.actions.createTask === undefined;
-    column.create.setAttribute('aria-label', `Add task in ${model.label}`);
+    column.create.setAttribute('aria-label', uiText('addTaskInValue', { label: model.label }));
   }
   #toggle(column: Column<T>): void {
     const key = column.model.key;
@@ -473,6 +479,7 @@ export class TaskKanbanSurface<T> implements TaskCollectionSurface<T> {
       'abyss-task-kanban',
       'abyss-task-kanban-scroll',
       'abyss-task-kanban--hide-metadata',
+      'abyss-task-kanban--grouped',
     );
     delete this.options.host.dataset['descriptionLines'];
   }

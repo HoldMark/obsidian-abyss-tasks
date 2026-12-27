@@ -1,3 +1,4 @@
+import { uiText } from '../languages/messages';
 import { anchoredPlacement } from './anchoredPlacement';
 import { isImeOwnedEvent } from './ime';
 import { noInteractionOwnership, type InteractionOwnershipPort } from './interactionOwnership';
@@ -8,11 +9,12 @@ import {
   type SegmentedCommitReason,
   type SegmentedInputCommitHandle,
 } from './segmentedInputCommit';
+import { textFieldViewport } from './textFieldAnchor';
 
 export interface DatePickerPopoverOptions {
   readonly owner: HTMLElement;
   readonly anchor: HTMLElement;
-  readonly boundary: HTMLElement;
+  readonly boundary: HTMLElement | 'viewport';
   readonly initialValue?: string;
   /** `returnFocus` is false for a pick made by leaving the picker, which keeps focus where it went. */
   readonly onPick: (value: string, pick: { readonly returnFocus: boolean }) => void;
@@ -242,11 +244,14 @@ export function showDatePickerPopover(options: DatePickerPopoverOptions): DatePi
   const input = row.createEl('input');
   input.className = 'abyss-date-input';
   input.type = 'date';
-  input.setAttribute('aria-label', 'Set date');
+  input.setAttribute('aria-label', uiText('setDateLabel'));
   input.value = options.initialValue ?? '';
 
   const position = (): void => {
-    const boundary = options.boundary.getBoundingClientRect();
+    const boundary =
+      options.boundary === 'viewport'
+        ? textFieldViewport(options.owner)
+        : options.boundary.getBoundingClientRect();
     const owner = options.owner.getBoundingClientRect();
     const floatingRect = popover.getBoundingClientRect();
     const placement = anchoredPlacement({

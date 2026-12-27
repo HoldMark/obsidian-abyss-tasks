@@ -1,4 +1,5 @@
 import type { ContentPlanV1, TaskCommentV1, TaskPatchV1, TaskTreeV1 } from '../../api';
+import { compactDependencyPreview, dependencySubjects } from './commandDependencies';
 import {
   CommandFailure,
   type CommandChange,
@@ -240,8 +241,13 @@ function linkSubject(change: Extract<CommandChange, { kind: 'link' }>): Subject 
     prepared: { field: change.field },
   };
 }
+function projectTaskSubject(change: Extract<CommandChange, { kind: 'project-create' }>): object {
+  return change.tasks === undefined ? {} : { tasks: change.tasks };
+}
 function describeChange(change: CommandChange, snapshot: CommandSessionSnapshot): Subject {
   switch (change.kind) {
+    case 'dependencies':
+      return { kind: change.kind, owner: dependencySubjects(change.preview) };
     case 'task':
       return taskSubject(change.plan);
     case 'note':
@@ -259,7 +265,7 @@ function describeChange(change: CommandChange, snapshot: CommandSessionSnapshot)
         prepared: {
           fields: change.fields,
           status: change.statusId,
-          ...(change.tasks === undefined ? {} : { tasks: change.tasks }),
+          ...projectTaskSubject(change),
         },
       };
     case 'project':
@@ -291,6 +297,8 @@ export function commandPreparedWrites(snapshot: CommandSessionSnapshot): readonl
   return snapshot.proposal.changes.map((change) => {
     const { owner } = describeChange(change, snapshot);
     if (owner === undefined) return missingScope();
+    if (change.kind === 'dependencies')
+      return { owner, change: { ...change, preview: compactDependencyPreview(change.preview) } };
     return { owner, change };
   });
 }

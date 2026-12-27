@@ -63,6 +63,33 @@ async function harness(
 }
 
 describe('lazy complete task statistics evidence', () => {
+  it('counts an archive task under a plain list item with a stale cached checkbox', async () => {
+    const path = 'archive/group.md';
+    const { app, index } = await harness({ [path]: '- Group\n  - [x] Archived' });
+    seedTaskCache(app, path, [{ line: 0, parent: -1, task: 'x' }]);
+    await index.initialize();
+    index.subscribeStatistics(() => {});
+    await index.whenStatisticsSettled();
+    expect(index.readStatistics().files[0]?.roots).toMatchObject([{ title: 'Archived' }]);
+    expect(index.list()).toEqual([]);
+  });
+
+  it('skips archive block scanning for prose until the first authored checkbox', async () => {
+    const path = 'archive/notes.md';
+    const { index, changed } = await harness({ [path]: '- Ordinary list' });
+    const blocks = vi.spyOn(TaskBlockEditor.prototype, 'rootBlockSteps');
+    await index.initialize();
+    index.subscribeStatistics(() => {});
+    await index.whenStatisticsSettled();
+    expect(index.readStatistics().issues).toEqual([]);
+    expect(blocks).not.toHaveBeenCalled();
+
+    changed(path, '- [x] Archived');
+    await index.whenStatisticsSettled();
+    expect(index.readStatistics().files[0]?.roots[0]?.title).toBe('Archived');
+    expect(index.list()).toEqual([]);
+  });
+
   it.each([1000, 4000])(
     'shares exact archive provenance without copying it into %i wide/deep descendant keys',
     async (width) => {

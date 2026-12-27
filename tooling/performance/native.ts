@@ -1,7 +1,9 @@
 import { apiScenarios } from './native-api.ts';
+import { canvasScenarios } from './native-canvas.ts';
 import { NativeCdp } from './native-cdp.ts';
 import { commandFeatureScenarios, commandStressScenarios } from './native-command.ts';
 import {
+  assertProseSources,
   assertRoots,
   assertViewport,
   calendarDiagnostics,
@@ -216,6 +218,7 @@ async function resetFailure(
 }
 
 interface MeasurementContext {
+  enableSpan?: { start: number; end: number };
   host: Host;
   cdp: NativeCdp | undefined;
   bridge: NativeBridge;
@@ -258,6 +261,10 @@ async function captureScroll(context: MeasurementContext, id: string): Promise<v
 
 async function captureTaskCollection(context: MeasurementContext, id: string): Promise<void> {
   if (!context.diagnostic) return;
+  if (id.endsWith('-bulk-menu')) {
+    await context.cdp?.screenshot(id.replace('ui.tasks.', 'task-'));
+    return;
+  }
   if (id === 'ui.tasks.list-scroll') {
     const list = element('.abyss-center .abyss-task-list-surface');
     context.bridge.save('task-list-dom.json', { viewport: context.viewport, html: list.outerHTML });
@@ -317,6 +324,23 @@ async function captureTimeline(context: MeasurementContext, id: string): Promise
   await context.cdp?.screenshot(`${kind}-timeline`);
 }
 
+// Read both spans after indexing so the observer's frame waits never delay the scan.
+function recordEnableSpan(
+  context: MeasurementContext,
+  id: string,
+  observation: NativeObservation,
+): void {
+  if (id !== 'startup.index' || context.enableSpan === undefined) return;
+  const { start, end } = context.enableSpan;
+  context.samples.push({
+    scenario: 'startup.enable',
+    iteration: context.iteration,
+    durationMs: end - start,
+    facts: { enabled: true },
+    ...observation.read(start, end),
+  });
+}
+
 export function createMeasure(context: MeasurementContext): Measure {
   const { bridge, iteration, diagnostic, samples, pending } = context;
   const observation = new NativeObservation();
@@ -351,6 +375,7 @@ export function createMeasure(context: MeasurementContext): Measure {
       await captureTaskCollection(context, id);
       await captureScroll(context, id);
       await captureTimeline(context, id);
+      recordEnableSpan(context, id, observation);
       samples.push(sample);
       bridge.save(diagnostic ? 'diagnostic-samples.json' : `iteration-${iteration}.json`, samples);
       bridge.save('progress.json', {
@@ -378,6 +403,16 @@ interface NativeHarness {
   prepareFixture(contents: Record<string, string>): Promise<void>;
   resetFixture(contents: Record<string, string>): Promise<void>;
   cleanup(): Promise<void>;
+}
+
+function assertPopulation(host: Host, options: NativeOptions): void {
+  assertRoots(host, options.expectedRoots);
+  const { queries } = plugin(host);
+  if (options.fixtureKind === 'sparse')
+    assertProseSources(queries.projectSources(), options.sourceSizes);
+  const nodes = queries.listNodes().length;
+  if (nodes !== options.expectedNodes)
+    throw new Error(`Fixture nodes: expected ${options.expectedNodes}, received ${nodes}`);
 }
 
 export function install(host: Host, bridge: NativeBridge, options: NativeOptions): NativeHarness {
@@ -414,7 +449,7 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       await cdp.start();
     }
     const samples: Sample[] = [];
-    const measure = createMeasure({
+    const context: MeasurementContext = {
       host,
       cdp: resources.get('cdp'),
       bridge,
@@ -424,17 +459,19 @@ export function install(host: Host, bridge: NativeBridge, options: NativeOptions
       pending,
       viewport: options.viewport,
       isActive: () => active,
-    });
+    };
+    const measure = createMeasure(context);
     await measure('startup.index', async () => {
+      const start = performance.now();
       await host.plugins.enablePlugin('abyss-tasks');
+      if (options.startup) context.enableSpan = { start, end: performance.now() };
       await indexed(host);
       return { roots: options.expectedRoots, nodes: options.expectedNodes };
     });
-    assertRoots(host, options.expectedRoots);
-    const nodes = plugin(host).queries.listNodes().length;
-    if (nodes !== options.expectedNodes)
-      throw new Error(`Fixture nodes: expected ${options.expectedNodes}, received ${nodes}`);
-    if (options.command === 'stress') await commandStressScenarios(host, options, measure);
+    assertPopulation(host, options);
+    if (options.fixtureKind === 'canvas')
+      await canvasScenarios(host, measure, resources.get('cdp'));
+    else if (options.command === 'stress') await commandStressScenarios(host, options, measure);
     else if (options.command === 'feature') {
       await featureScenarios(host, options, measure, { bridge, diagnostic, iteration, hidden });
     } else if (options.api === true) await apiScenarios(host, options, measure);
@@ -486,6 +523,47 @@ async function featureScenarios(
   });
 }
 
+async function canvasDiagnostics(cdp: NativeCdp, bridge: NativeBridge): Promise<void> {
+  // Canvas does not exist in older builds. Keep its absolute observations out of paired samples.
+
+  const canvas = activeDocument.querySelector<HTMLElement>(
+    '.abyss-task-collection-switcher [aria-label="Canvas view"]',
+  );
+  if (canvas === null) return;
+  const start = performance.now();
+  canvas.click();
+  await waitFor(
+    () => activeDocument.querySelector('.abyss-canvas-node .abyss-task-card'),
+    'Canvas tasks',
+  );
+  await frames();
+  const opened = performance.now();
+  const stage = element('.abyss-canvas-stage');
+  const plane = element('.abyss-canvas-plane');
+  const position = (): string => getComputedStyle(plane).transform;
+  const initial = position();
+  for (let index = 0; index < 12; index++) {
+    stage.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 }));
+    await frames();
+  }
+  const panned = performance.now();
+  if (initial === position()) throw new Error('Canvas camera did not pan');
+  const beforeZoom = position();
+  for (const action of ['zoom', 'fit', 'focus']) {
+    element(`.abyss-canvas-stage [data-camera="${action}"]`).click();
+    await frames();
+    if (action === 'zoom' && position() === beforeZoom)
+      throw new Error('Canvas camera did not zoom');
+  }
+  bridge.save('task-canvas-dom.json', {
+    openMs: opened - start,
+    panMs: panned - opened,
+    cameraMs: performance.now() - panned,
+    mounted: plane.querySelectorAll('.abyss-canvas-node').length,
+    transform: position(),
+  });
+  await cdp.screenshot('task-canvas');
+}
 async function suite(
   host: Host,
   options: NativeOptions,
@@ -514,6 +592,7 @@ async function suite(
     },
     record,
   );
+  if (cdp !== undefined) await canvasDiagnostics(cdp, bridge);
   await taskTimelineScenarios(host, measure, record);
   await projectScenarios(measure, record);
   await statisticsScenarios(host, measure);

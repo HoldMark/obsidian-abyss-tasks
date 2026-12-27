@@ -21,6 +21,59 @@ export interface StorageAuthorization {
 // transactions. This adds the raw settings port and resolves the actual APIs.
 export const STORAGE_AUTHORIZATIONS: readonly StorageAuthorization[] = [
   {
+    file: 'src/languages/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.ensureDirectory',
+    api: 'DataAdapter.mkdir',
+    reason: 'Creates the locales directory under the current plugin directory for optional packs.',
+  },
+  {
+    file: 'src/languages/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.replace',
+    api: 'DataAdapter.write',
+    reason:
+      'Creates only an absent cache file for an enumerated language and verifies its contents.',
+  },
+  {
+    file: 'src/languages/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.replace',
+    api: 'DataAdapter.process',
+    reason:
+      'Replaces an owned locale cache only when its prior bytes still match inside the adapter transaction.',
+  },
+  {
+    file: 'src/languages/ObsidianLocaleStorage.ts',
+    owner: 'ObsidianLocaleStorage.remove',
+    api: 'DataAdapter.remove',
+    reason:
+      'Removes only the selected inactive language cache after comparing its validated contents.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.retireLegacy',
+    api: 'App.saveLocalStorage',
+    reason:
+      'Clears the legacy device preference only after the desktop record is saved in state.json.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.storeHistory',
+    api: 'App.saveLocalStorage',
+    reason:
+      'Stores bounded MCP request digests and receipt counters to prevent blind replay on reload.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.issue',
+    api: 'SecretStorage.setSecret',
+    reason: 'Issues and rotates only the vault MCP bearer credential.',
+  },
+  {
+    file: 'src/mcp/settings.ts',
+    owner: 'McpService.readToken',
+    api: 'SecretStorage.getSecret',
+    reason: 'Loads only the vault MCP bearer credential when authorization is enabled.',
+  },
+  {
     file: 'src/rules/ObsidianRuleStorage.ts',
     owner: 'ObsidianRuleStorage.replace',
     api: 'DataAdapter.write',

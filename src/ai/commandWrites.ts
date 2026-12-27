@@ -12,39 +12,37 @@ import type {
   TaskContentOperationV1,
   TaskContentReceiptV1,
   TaskCreateTreeV1,
+  TaskDependencyMutationResultV1,
   TaskDtoV1,
   TasksApiV1,
   TaskTreePageV1,
   TaskTreeV1,
 } from '../../api';
+import { sameProjectSchema } from '../apiClient/projects';
+import { sameReviewedContent } from '../apiClient/taskContent';
+import { matchesDependencyPreview } from '../apiClient/taskDependencies';
+import { treeTargets } from '../apiClient/taskTree';
+import { dependencyTasks, reviewedDependencies } from './commandDependencies';
+import { validateCommandLinks } from './commandLinks';
 import {
-  changedNoteSectionReadbackMessage,
-  changedProjectSettingsMessage,
   commandDiagnostic,
-  commandMessage,
-  completeWriteReadbackMessage,
-  mergeAssessmentReviewMessage,
-  partialWriteReviewMessage,
-  projectMoveFocusMessage,
-  relatedContentReviewMessage,
-  unavailableWrittenTaskMessage,
-  unidentifiedWrittenTasksMessage,
-  unverifiedWrittenLinkMessage,
+  commandEnglish,
+  commandRef,
+  type CommandContent,
 } from './commandMessages';
 import {
   projectMoveWithDescendantFocus,
-  sameCommandProjectSchema,
   validateCommandProject,
   validateProjectTaskStatuses,
 } from './commandProjects';
 import { canonicalCommandPlan, canonicalCommandTree, commandRead } from './commandReads';
-import { hasUnknownCommandResourceEffects, unchangedProjectRejection } from './commandRecovery';
 import {
-  checkedWriteResult,
-  commandPlanViews,
-  sameReviewedContent,
-  validateCommandLinks,
-} from './commandSchemas';
+  dependencyReceipt,
+  dependencyRequestMatches,
+  hasUnknownCommandResourceEffects,
+  unchangedProjectRejection,
+} from './commandRecovery';
+import { checkedWriteResult, commandPlanViews } from './commandSchemas';
 import {
   CommandFailure,
   required,
@@ -56,7 +54,11 @@ import {
   type CommandProposal,
 } from './commandTypes';
 type WriteResult =
-  MutationResultV1 | NoteMutationResultV1 | ProjectMutationResultV1 | TaskContentMutationResultV1;
+  | MutationResultV1
+  | NoteMutationResultV1
+  | ProjectMutationResultV1
+  | TaskContentMutationResultV1
+  | TaskDependencyMutationResultV1;
 interface WriteContext {
   readonly api: TasksApiV1;
   readonly proposal: CommandProposal;
@@ -74,13 +76,6 @@ interface WriteContext {
   readonly observeProject: (project: ProjectDtoV1) => void;
   readonly createdProject: (project: ProjectDtoV1) => void;
   readonly observeNote: (note: CommandNoteRead) => void;
-}
-function treeTargets(tree: TaskTreeV1 | null, targets = new Set<string>()): Set<string> {
-  if (tree !== null) {
-    targets.add(tree.target);
-    for (const child of tree.children) treeTargets(child, targets);
-  }
-  return targets;
 }
 function planPath(plan: ContentPlanV1): string | undefined {
   return plan.destination?.path ?? plan.before?.source?.path;
@@ -104,14 +99,30 @@ function matchesProjectCreation(
     (!ok || (receipt.outcome === 'changed' && receipt.effects === 'committed'))
   );
 }
+function matchesDependencyReceipt(
+  entry: CommandJournalEntry,
+  receipt: NonNullable<WriteResult['receipt']>,
+  result: WriteResult,
+): boolean {
+  return (
+    dependencyReceipt.safeParse(receipt).success &&
+    dependencyRequestMatches(entry, receipt) &&
+    (result.ok
+      ? receipt.outcome === 'changed' && receipt.effects === 'committed'
+      : receipt.outcome === 'failed' &&
+        receipt.effects === result.effects &&
+        receipt.recovery === result.recovery)
+  );
+}
 function receiptMatches(
   entry: CommandJournalEntry,
   receipt: NonNullable<WriteResult['receipt']>,
-  ok: boolean,
+  result: WriteResult,
 ): boolean {
   if (receipt.requestId !== entry.request.requestId) return false;
   const change = entry.change;
-  if (change.kind === 'project-create') return matchesProjectCreation(change, receipt, ok);
+  if (change.kind === 'dependencies') return matchesDependencyReceipt(entry, receipt, result);
+  if (change.kind === 'project-create') return matchesProjectCreation(change, receipt, result.ok);
   if (change.kind === 'task' || change.kind === 'cleanup' || change.kind === 'note')
     return (
       'plan' in receipt &&
@@ -127,8 +138,21 @@ function journalError(
 ): Pick<CommandJournalEntry, 'error' | 'errorMessage'> {
   if (result.ok) return {};
   return change.kind === 'project-create'
-    ? { error: result.error.code, errorMessage: commandDiagnostic(result.error.message) }
+    ? { error: result.error.code, errorMessage: result.error.message }
     : { error: result.error.code };
+}
+function unchangedFailure(
+  change: CommandChange,
+  result: Extract<WriteResult, { ok: false }>,
+): CommandFailure {
+  return new CommandFailure(
+    change.kind === 'dependencies' && result.recovery === 'reread'
+      ? 'DEPENDENCY_REVIEW_REQUIRED'
+      : 'WRITE_STOPPED',
+    commandRef('changeNotSaved', {
+      detail: commandDiagnostic(result.error),
+    }),
+  );
 }
 function writeSucceeded(result: WriteResult): boolean {
   return (
@@ -141,6 +165,7 @@ function writeSucceeded(result: WriteResult): boolean {
 }
 const order = (change: CommandChange): number =>
   ({
+    dependencies: 0,
     project: 0,
     'project-create': 0,
     'project-move': 3,
@@ -152,7 +177,7 @@ const order = (change: CommandChange): number =>
   })[change.kind];
 type UnsavedProject = {
   change: Extract<CommandChange, { kind: 'project-create' }>;
-  detail: string;
+  detail: CommandContent;
 };
 function independentProjectTasks(changes: readonly CommandChange[]): boolean {
   const existingProjectTask = (change: CommandChange): boolean =>
@@ -168,7 +193,7 @@ function independentProjectTasks(changes: readonly CommandChange[]): boolean {
 }
 export interface CommandWriteRemainder {
   readonly changes: readonly CommandChange[];
-  readonly message?: string;
+  readonly message?: CommandContent;
 }
 /** Application sequencing of guarded public commands. No native writer, rollback, or blind replay. */
 export async function executeCommandWrites(
@@ -177,11 +202,11 @@ export async function executeCommandWrites(
   const unsaved = await new CommandWriteRun(ctx).run();
   if (unsaved.length === 0) return undefined;
   const diagnostics = unsaved.map(({ change, detail }) =>
-    commandMessage('Project “{name}” remains pending. {detail}', { name: change.name, detail }),
+    commandRef('projectPending', { name: change.name, detail }),
   );
   return {
     changes: unsaved.map(({ change }) => change),
-    message: [commandMessage('Other changes saved.'), ...diagnostics].join(' '),
+    message: { ...commandRef('otherChangesSaved'), followUp: diagnostics },
   };
 }
 class CommandWriteRun {
@@ -214,12 +239,7 @@ class CommandWriteRun {
     this.requireProjectMoveFocus(this.ctx.proposal.changes);
     for (const change of [...this.ctx.proposal.changes].sort((a, b) => order(a) - order(b))) {
       if (this.ctx.cancelled())
-        throw new CommandFailure(
-          'CANCELLED',
-          commandMessage(
-            'Stopped after the last admitted write. Review the result before continuing.',
-          ),
-        );
+        throw new CommandFailure('CANCELLED', commandRef('stoppedAfterWrite'));
       await this.processRelatedChange(change);
     }
     for (const root of [...this.actual.keys()]) await this.readTree(root);
@@ -233,7 +253,7 @@ class CommandWriteRun {
   }
   private requireProjectMoveFocus(changes: readonly CommandChange[]): void {
     if (projectMoveWithDescendantFocus(changes, this.ctx.focus()) !== undefined)
-      throw new CommandFailure('PROJECT_MOVE_FOCUS', projectMoveFocusMessage);
+      throw new CommandFailure('PROJECT_MOVE_FOCUS', commandRef('projectMoveFocus'));
   }
   private async refreshSelectedTasks(): Promise<void> {
     for (const selection of this.ctx.focus()) {
@@ -247,7 +267,7 @@ class CommandWriteRun {
       } catch {
         // Historical entity evidence remains; an unverified continuation is not current focus.
         this.ctx.focusChanges(new Map([[selection.target, null]]));
-        throw new CommandFailure('READBACK', commandMessage(unavailableWrittenTaskMessage));
+        throw new CommandFailure('READBACK', commandRef('unavailableWrittenTask'));
       }
     }
   }
@@ -256,7 +276,7 @@ class CommandWriteRun {
       await this.processChange(change);
     } catch (cause) {
       if (this.notes.size > 0 && this.ctx.proposal.changes.some((entry) => entry.kind === 'link'))
-        throw new CommandFailure('NOTE_LINK_PARTIAL', commandMessage(unverifiedWrittenLinkMessage));
+        throw new CommandFailure('NOTE_LINK_PARTIAL', commandRef('unverifiedWrittenLink'));
       throw cause;
     }
   }
@@ -285,9 +305,9 @@ class CommandWriteRun {
       if (!(cause instanceof CommandFailure)) throw cause;
       throw new CommandFailure(
         cause.code,
-        commandMessage('Project “{name}” was created. Review its tasks. {detail}', {
+        commandRef('projectCreated', {
           name: project.name,
-          detail: cause.message,
+          detail: cause.content,
         }),
       );
     }
@@ -321,10 +341,7 @@ class CommandWriteRun {
       destination.projectRevision !== project.revision ||
       destination.path !== project.path
     )
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The new project’s task destination could not be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('projectDestinationUnverified'));
     return plan;
   }
   private async refreshAfterKnownWrite(
@@ -349,17 +366,14 @@ class CommandWriteRun {
       deadline: this.ctx.now() + 5000,
     });
     if (!sameReviewedContent(plan, refreshed))
-      throw new CommandFailure('REVIEW_REQUIRED', commandMessage(relatedContentReviewMessage));
+      throw new CommandFailure('REVIEW_REQUIRED', commandRef('relatedContentReview'));
     if (
       change.kind === 'task' &&
       this.ctx.proposal.changes.some(
         (c) => c.kind === 'cleanup' && c.destinationPlan === plan.target,
       )
     )
-      throw new CommandFailure(
-        'PRESERVATION_EXPIRED',
-        commandMessage(mergeAssessmentReviewMessage),
-      );
+      throw new CommandFailure('PRESERVATION_EXPIRED', commandRef('mergeAssessmentReview'));
     return { ...change, plan: refreshed };
   }
   private async materializeLink(change: Extract<CommandChange, { kind: 'link' }>): Promise<void> {
@@ -368,10 +382,7 @@ class CommandWriteRun {
       (c) => c.kind === 'task' && c.plan.target === change.plan.target,
     );
     if (note === undefined || task?.kind !== 'task' || task.plan.revision !== change.plan.revision)
-      throw new CommandFailure(
-        'LINK_DEPENDENCY',
-        commandMessage('The note was saved, but the reviewed task link no longer matches.'),
-      );
+      throw new CommandFailure('LINK_DEPENDENCY', commandRef('reviewedLinkChanged'));
     const page = await this.read(() =>
       required(this.ctx.api.notes).read({
         selector: { target: note.target, expectedRevision: note.revision },
@@ -379,10 +390,7 @@ class CommandWriteRun {
       }),
     );
     if (page.markdownLink === undefined)
-      throw new CommandFailure(
-        'LINK_READBACK',
-        commandMessage('The note was saved, but its link could not be verified.'),
-      );
+      throw new CommandFailure('LINK_READBACK', commandRef('noteLinkUnverified'));
     const text = change.template.replace('{{link}}', page.markdownLink);
     const plan = await this.read(() =>
       required(this.ctx.api.tasks.prepare)({
@@ -405,18 +413,12 @@ class CommandWriteRun {
         (c) => c.kind === 'status' && c.plan === change.destinationPlan,
       )
     )
-      throw new CommandFailure(
-        'CLEANUP_HELD',
-        commandMessage('The copied content needs review before removing its source.'),
-      );
+      throw new CommandFailure('CLEANUP_HELD', commandRef('reviewCopiedContent'));
     const destination = this.ctx.proposal.changes.find(
       (c) => c.kind === 'task' && c.plan.target === change.destinationPlan,
     );
     if (destination?.kind !== 'task')
-      throw new CommandFailure(
-        'CLEANUP_HELD',
-        commandMessage('The reviewed destination is unavailable.'),
-      );
+      throw new CommandFailure('CLEANUP_HELD', commandRef('destinationUnavailable'));
     this.checkAssessment(destination.plan, change);
   }
   private checkAssessment(
@@ -432,10 +434,7 @@ class CommandWriteRun {
       assessment.sourceRoot.target !== source?.target ||
       assessment.sourceRoot.revision !== source.revision
     )
-      throw new CommandFailure(
-        'CLEANUP_HELD',
-        commandMessage('The source preservation check no longer matches this proposal.'),
-      );
+      throw new CommandFailure('CLEANUP_HELD', commandRef('preservationChanged'));
   }
   private async write(change: Exclude<CommandChange, { kind: 'link' }>): Promise<boolean> {
     if (change.kind === 'cleanup') this.checkCleanup(change);
@@ -456,10 +455,7 @@ class CommandWriteRun {
         effects: 'unchanged',
         error: 'CANCELLED_BEFORE_ADMISSION',
       });
-      throw new CommandFailure(
-        'CANCELLED',
-        commandMessage('Stopped before the write was admitted. Your draft is retained.'),
-      );
+      throw new CommandFailure('CANCELLED', commandRef('stoppedBeforeWrite'));
     }
     let result: WriteResult;
     try {
@@ -473,17 +469,14 @@ class CommandWriteRun {
         effects: 'unknown',
         error: 'WRITE_RESULT_UNAVAILABLE',
       });
-      throw new CommandFailure(
-        'UNKNOWN_WRITE',
-        commandMessage('The write result is unknown. Check the actual note before retrying.'),
-      );
+      throw new CommandFailure('UNKNOWN_WRITE', commandRef('writeUnknown'));
     }
     return this.settle(entry, result);
   }
   private async settle(entry: CommandJournalEntry, result: WriteResult): Promise<boolean> {
     const receipt = result.receipt,
       effects = result.ok ? result.receipt.effects : result.effects;
-    if (receipt !== undefined && !receiptMatches(entry, receipt, result.ok)) {
+    if (receipt !== undefined && !receiptMatches(entry, receipt, result)) {
       this.clearAffectedFocus(entry.change);
       await this.ctx.record({
         ...entry,
@@ -491,10 +484,7 @@ class CommandWriteRun {
         effects: 'unknown',
         error: 'INVALID_RECEIPT',
       });
-      throw new CommandFailure(
-        'INVALID_RECEIPT',
-        commandMessage('The write receipt could not be verified. Do not repeat the write.'),
-      );
+      throw new CommandFailure('INVALID_RECEIPT', commandRef('receiptUnverified'));
     }
     try {
       // A failed receipt save must not skip readback of an already admitted effect.
@@ -524,26 +514,21 @@ class CommandWriteRun {
         change.kind === 'project-create' &&
         this.canRetainProject(result)
       ) {
-        this.unsavedProjects.push({ change, detail: commandDiagnostic(result.error.message) });
+        this.unsavedProjects.push({ change, detail: commandDiagnostic(result.error) });
         return false;
       }
-      throw new CommandFailure(
-        'WRITE_STOPPED',
-        commandMessage('This change was not saved. {detail} Your proposal is retained.', {
-          detail: commandDiagnostic(result.error.message),
-        }),
-      );
+      throw unchangedFailure(change, result);
     }
     if (!result.ok && change.kind === 'project-create') {
-      const detail = commandDiagnostic(result.error.message);
+      const detail = commandDiagnostic(result.error);
       throw new CommandFailure(
         'WRITE_STOPPED',
         result.error.code === 'PROJECT_TEMPLATE_FAILED'
           ? detail
-          : `${detail} ${commandMessage(partialWriteReviewMessage)}`,
+          : commandRef('partialWriteDetail', { detail }),
       );
     }
-    throw new CommandFailure('WRITE_STOPPED', commandMessage(partialWriteReviewMessage));
+    throw new CommandFailure('WRITE_STOPPED', commandRef('partialWriteReview'));
   }
   private canRetainProject(result: Extract<WriteResult, { ok: false }>): boolean {
     if (result.recovery !== 'none' && result.recovery !== 'reread') return false;
@@ -564,9 +549,27 @@ class CommandWriteRun {
       if (path !== undefined) this.creationReceipts.set(path, receipt.requestId);
     }
   }
+  private async readDependencies(
+    change: Extract<CommandChange, { kind: 'dependencies' }>,
+    result: WriteResult,
+  ): Promise<void> {
+    if (!result.ok && result.effects === 'unchanged') return;
+    const preview = change.preview;
+    for (const path of new Set(dependencyTasks(preview).map((node) => node.source.path))) {
+      this.ctx.invalidateTaskReads(path);
+      this.changedPaths.add(path);
+    }
+    this.ctx.actual([]);
+    if (!result.ok) this.clearAffectedFocus(change);
+    const verified = await matchesDependencyPreview(preview, (target) =>
+      this.read(() => required(this.ctx.api.tasks.dependencies)({ target })),
+    );
+    if (!verified) throw new CommandFailure('READBACK', commandRef('completeWriteReadback'));
+  }
   private async readResult(entry: CommandJournalEntry, result: WriteResult): Promise<void> {
     const receipt = result.receipt,
       effects = result.ok ? result.receipt.effects : result.effects;
+    if (entry.change.kind === 'dependencies') return this.readDependencies(entry.change, result);
     if (receipt === undefined) {
       if (effects !== 'unchanged') {
         this.clearAffectedFocus(entry.change);
@@ -582,7 +585,7 @@ class CommandWriteRun {
     await this.readback(receipt, entry.change);
   }
   private invalidateTaskReads(
-    change: CommandChange,
+    change: Exclude<CommandChange, { kind: 'dependencies' }>,
     receipt: NonNullable<WriteResult['receipt']>,
   ): void {
     const paths = this.changedTaskPaths(change);
@@ -590,7 +593,9 @@ class CommandWriteRun {
       paths.push(this.statusRoots.get(receipt.original.target)?.source.path);
     for (const path of new Set(paths)) if (path !== undefined) this.ctx.invalidateTaskReads(path);
   }
-  private changedTaskPaths(change: CommandChange): Array<string | undefined> {
+  private changedTaskPaths(
+    change: Exclude<CommandChange, { kind: 'dependencies' }>,
+  ): Array<string | undefined> {
     switch (change.kind) {
       case 'project-move':
         return [change.before.source?.path, change.destination.path];
@@ -639,18 +644,12 @@ class CommandWriteRun {
       return;
     }
     if ('noteEffects' in receipt) return this.readNote(receipt, change);
-    const project = receipt.project;
+    const project = 'project' in receipt ? receipt.project : undefined;
     if (project === undefined)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The project write finished without a verified result.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('projectWriteUnverified'));
     const current = await this.read(() => required(this.ctx.api.projects).get(project.target));
     if (current.target !== project.target || current.revision !== project.revision)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The project changed again before it could be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('projectChangedAfterWrite'));
     this.projects.set(current.target, current);
     this.ctx.observeProject(current);
     if (change.kind === 'project-create') {
@@ -665,19 +664,11 @@ class CommandWriteRun {
     current: ProjectDtoV1,
   ): Promise<void> {
     if (receipt.task === undefined)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage(
-          'The moved task could not be identified. Review the source and destination.',
-        ),
-      );
+      throw new CommandFailure('READBACK', commandRef('movedTaskUnknown'));
     const moved = required(receipt.task);
     const task = await this.read(() => this.ctx.api.tasks.get(moved.target));
     if (task.revision !== receipt.task.revision || task.source.path !== current.path)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The moved task changed before it could be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('movedTaskChanged'));
     await this.readTree(task.target, task.revision);
     this.ctx.focusChanges(
       new Map([[change.before.target, { target: task.target, revision: task.revision }]]),
@@ -685,14 +676,10 @@ class CommandWriteRun {
   }
   private async readNote(receipt: NoteMutationReceiptV1, change: CommandChange): Promise<void> {
     const note = receipt.note;
-    if (note === undefined)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The note write finished without a verified result.'),
-      );
+    if (note === undefined) throw new CommandFailure('READBACK', commandRef('noteWriteUnverified'));
     this.notes.set(receipt.plan, note);
     if (change.kind === 'note' && change.plan.kind === 'edit' && receipt.section === undefined)
-      throw new CommandFailure('READBACK', commandMessage(changedNoteSectionReadbackMessage));
+      throw new CommandFailure('READBACK', commandRef('changedNoteSectionReadback'));
     const request = {
       selector:
         receipt.section === undefined
@@ -702,17 +689,14 @@ class CommandWriteRun {
     };
     const current = await this.read(() => required(this.ctx.api.notes).read(request));
     if (current.note.target !== note.target || current.note.revision !== note.revision)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The note changed before its edited section could be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('noteChangedAfterWrite'));
     this.ctx.observeNote({ ...current, request });
     this.changedPaths.add(current.note.path);
   }
   private async readContent(receipt: TaskContentReceiptV1, change: CommandChange): Promise<void> {
     const correspondence = receipt.contentContinuity.correspondence;
     if (correspondence.state !== 'complete')
-      throw new CommandFailure('READBACK', commandMessage(unidentifiedWrittenTasksMessage));
+      throw new CommandFailure('READBACK', commandRef('unidentifiedWrittenTasks'));
     this.accepted.set(
       receipt.plan,
       new Map(
@@ -734,10 +718,7 @@ class CommandWriteRun {
       else {
         const current = await this.read(() => this.ctx.api.tasks.get(next.target));
         if (current.revision !== next.revision)
-          throw new CommandFailure(
-            'READBACK',
-            commandMessage('The selected task changed before it could be verified.'),
-          );
+          throw new CommandFailure('READBACK', commandRef('selectedTaskChanged'));
         continuations.set(selected.target, next);
       }
     }
@@ -752,17 +733,15 @@ class CommandWriteRun {
     if (change.kind !== 'task' || change.plan.affected === undefined) return;
     for (const after of change.plan.affected.after) {
       const next = this.accepted.get(plan)?.get(after.target);
-      if (next === undefined)
-        throw new CommandFailure(
-          'READBACK',
-          commandMessage('An affected hierarchy root could not be verified.'),
-        );
+      if (next === undefined) throw new CommandFailure('READBACK', commandRef('rootUnverified'));
       if (next.target !== root) await this.readTree(next.target, next.revision);
     }
   }
   private affectedFocus(change: CommandChange): readonly CommandFocus[] {
     const targets = new Set<string>();
     if (change.kind === 'status') targets.add(change.target);
+    if (change.kind === 'dependencies')
+      for (const node of dependencyTasks(change.preview)) targets.add(node.target);
     if (change.kind === 'project-move') targets.add(change.before.target);
     if (change.kind === 'task' || change.kind === 'cleanup') {
       for (const view of commandPlanViews(change.plan)) {
@@ -796,10 +775,7 @@ class CommandWriteRun {
         ),
       );
     if (receipt.original.state === 'unproven')
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The task changed, but its final state could not be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('taskResultUnverified'));
     if (receipt.original.state === 'retained') {
       await this.readTree(receipt.original.target);
       const current = await this.read(() => this.ctx.api.tasks.get(receipt.original.target));
@@ -824,18 +800,12 @@ class CommandWriteRun {
       commandRead(this.ctx.api, () => this.ctx.api.tasks.get(handle), this.signal, timing);
     let node = await get(target);
     if (expectedRevision !== undefined && node.revision !== expectedRevision)
-      throw new CommandFailure(
-        'READBACK',
-        commandMessage('The task changed before its current tree could be verified.'),
-      );
+      throw new CommandFailure('READBACK', commandRef('taskChangedAfterWrite'));
     const seen = new Set<string>();
     const ancestry = [node];
     while (node.parentTarget !== undefined) {
       if (seen.has(node.target) || seen.size >= 4000)
-        throw new CommandFailure(
-          'READBACK',
-          commandMessage('The task ancestry could not be verified within its limit.'),
-        );
+        throw new CommandFailure('READBACK', commandRef('ancestryUnverified'));
       seen.add(node.target);
       node = await get(node.parentTarget);
       ancestry.push(node);
@@ -869,20 +839,36 @@ class CommandWriteRun {
       });
     } catch (cause) {
       if (cause instanceof CommandFailure && cause.code === 'CANCELLED') throw cause;
-      throw new CommandFailure('READBACK', commandMessage(completeWriteReadbackMessage));
+      throw new CommandFailure('READBACK', commandRef('completeWriteReadback'));
     }
+  }
+  private dependencyOperation(
+    change: Extract<CommandChange, { kind: 'dependencies' }>,
+    request: CommandJournalEntry['request'],
+  ): () => Promise<WriteResult> {
+    if (change.providerEpoch !== this.ctx.api.info.providerEpoch)
+      throw new CommandFailure('REVIEW_REQUIRED', commandRef('reviewAgain'));
+    required(this.ctx.api.tasks.dependencies);
+    const edit = required(this.ctx.api.tasks.editDependencies);
+    const input = {
+      ...reviewedDependencies(change.preview),
+      expectedGeneration: change.preview.generation,
+      ...request,
+    };
+    return () => edit(input, { signal: this.signal });
   }
   private async operation(
     change: Exclude<CommandChange, { kind: 'link' }>,
     request: { requestId: string; expiresAt: number },
   ): Promise<() => Promise<WriteResult>> {
+    if (change.kind === 'dependencies') return this.dependencyOperation(change, request);
     if (change.kind === 'task' || change.kind === 'cleanup' || change.kind === 'note')
       return this.contentOperation(change, request);
     if (change.kind === 'project-create') {
       try {
         const schema = await this.read(() => required(this.ctx.api.projects).schema());
-        if (!sameCommandProjectSchema(change.schema, schema))
-          throw new CommandFailure('PROJECT_SCHEMA', commandMessage(changedProjectSettingsMessage));
+        if (!sameProjectSchema(change.schema, schema))
+          throw new CommandFailure('PROJECT_SCHEMA', commandRef('changedProjectSettings'));
         validateCommandProject(schema, change);
         await validateProjectTaskStatuses(change.tasks, () =>
           this.read(() => this.ctx.api.tasks.statuses()),
@@ -898,7 +884,7 @@ class CommandWriteRun {
             message:
               cause instanceof Error
                 ? cause.message
-                : commandMessage('Project settings could not be checked.'),
+                : commandEnglish(commandRef('projectSettingsUnavailable')),
           },
         });
       }
@@ -948,10 +934,7 @@ class CommandWriteRun {
         ? { target: change.target, revision: change.revision }
         : this.accepted.get(change.plan)?.get(change.target);
     if (target === undefined)
-      throw new CommandFailure(
-        'CORRESPONDENCE',
-        commandMessage('The saved task has no exact correspondence. Review its status separately.'),
-      );
+      throw new CommandFailure('CORRESPONDENCE', commandRef('savedTaskUnmatched'));
     const root = await this.rootReference(target.target, target.revision);
     this.statusRoots.set(target.target, root);
     const affectedFocus: string[] = [];
@@ -978,10 +961,7 @@ class CommandWriteRun {
   ): () => Promise<WriteResult> {
     const plan = change.plan;
     if (plan.expiresAt <= this.ctx.now())
-      throw new CommandFailure(
-        'EXPIRED',
-        commandMessage('This preview expired. Review a refreshed proposal before saving.'),
-      );
+      throw new CommandFailure('EXPIRED', commandRef('previewExpired'));
     const input = { plan: plan.target, expectedPlanRevision: plan.revision, ...request };
     if (change.kind === 'note')
       return () =>

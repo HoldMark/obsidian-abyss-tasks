@@ -1,6 +1,7 @@
-import { taskSnapshotWithStatuses } from './cloneTaskSnapshot';
+import { currentTaskStatus, taskSnapshotWithStatuses } from './cloneTaskSnapshot';
 import {
   sameTaskNodeRef,
+  stableTaskOrder,
   type SubtaskSnapshot,
   type TaskNodeRef,
   type TaskSnapshot,
@@ -13,6 +14,8 @@ export interface TaskNodeSnapshot {
   readonly target: TaskNodeRef;
   readonly node: TaskSnapshot | SubtaskSnapshot;
 }
+
+type StatusForSymbol = (symbol: string) => TaskStatus;
 
 export type DependencyDirection = 'blocked-by' | 'blocks';
 
@@ -78,7 +81,7 @@ function freeze<T>(value: T): T {
 
 export function enumerateTaskNodes(
   tasks: readonly TaskSnapshot[],
-  statusForSymbol?: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
 ): readonly TaskNodeSnapshot[] {
   const nodes: TaskNodeSnapshot[] = [];
   const visit = (
@@ -92,10 +95,7 @@ export function enumerateTaskNodes(
       visit(root, node.subtasks, nextPath);
     }
   };
-  const roots = [...tasks].sort((a, b) => {
-    const fileOrder = a.source.filePath.localeCompare(b.source.filePath);
-    return fileOrder !== 0 ? fileOrder : a.source.line - b.source.line;
-  });
+  const roots = [...tasks].sort(stableTaskOrder);
   for (const source of roots) {
     const root = taskSnapshotWithStatuses(source, statusForSymbol);
     nodes.push({ root, path: [], target: { type: 'task', ref: root.ref }, node: root });
@@ -152,10 +152,10 @@ function reaches(
 }
 
 function isActive(
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol: StatusForSymbol | undefined,
   { node }: TaskNodeSnapshot,
 ): boolean {
-  const status = statusForSymbol(node.statusSymbol);
+  const status = currentTaskStatus(node, statusForSymbol);
   return status === 'open' || status === 'in-progress';
 }
 
@@ -169,7 +169,7 @@ function exact(
 
 function blockedByRelation(
   byId: ReadonlyMap<string, readonly TaskNodeSnapshot[]>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol: StatusForSymbol | undefined,
   dependent: TaskNodeSnapshot,
   dependencyId: string,
 ): TaskDependencyRelation {
@@ -203,15 +203,36 @@ function pairEligibility(
   return { type: 'allowed' };
 }
 
-interface DependencyEdge {
+export interface DependencyEdge {
   readonly blocker: TaskNodeRef;
   readonly dependent: TaskNodeRef;
+}
+
+/** Validate new edges together, so a reordered chain is checked in its final direction. */
+export function validDependencyAdditions(
+  projected: Iterable<TaskNodeSnapshot>,
+  additions: readonly DependencyEdge[],
+): boolean {
+  const cursor = dependencyIndexes(projected);
+  let step = cursor.next();
+  while (step.done !== true) step = cursor.next();
+  const { byRevision, prerequisites } = step.value;
+  return additions.every((edge) => {
+    const blocker = exact(byRevision, edge.blocker);
+    const dependent = exact(byRevision, edge.dependent);
+    return (
+      blocker !== undefined &&
+      dependent !== undefined &&
+      prerequisites.get(dependent)?.includes(blocker) === true &&
+      !reaches(blocker, dependent, prerequisites)
+    );
+  });
 }
 
 /** Synchronous compatibility driver over the same checkpointed assembly. */
 export function assembleTaskDependencyGraph(
   input: Iterable<TaskNodeSnapshot>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): TaskDependencyGraph {
   const cursor = assembleTaskDependencyGraphSteps(input, statusForSymbol, without);
@@ -318,7 +339,7 @@ function* expandDependencyCandidates(
 /** Inward borrowed assembly. Each yield completes one node, declared ID or expanded edge. */
 export function* assembleTaskDependencyGraphSteps(
   input: Iterable<TaskNodeSnapshot>,
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): Generator<void, TaskDependencyGraph> {
   const { byRevision, addresses, byId, prerequisites, dependents } = yield* dependencyIndexes(
@@ -372,7 +393,7 @@ export function* assembleTaskDependencyGraphSteps(
 /** Defensive public builder; assembly itself also serves the index's private borrowed adapter. */
 export function buildTaskDependencyGraph(
   input: readonly TaskNodeSnapshot[],
-  statusForSymbol: (symbol: string) => TaskStatus,
+  statusForSymbol?: StatusForSymbol,
   without?: DependencyEdge,
 ): TaskDependencyGraph {
   const requested: RevisionLookup<TaskNodeRef> = new Map();

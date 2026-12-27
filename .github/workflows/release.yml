@@ -4,9 +4,47 @@ on:
   push:
     tags:
       - '*'
+  workflow_dispatch:
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release tag
+        id: release
+        run: |
+          tag=$(node -p "require('./manifest.json').version")
+          target=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # Retry a failed tag build after fixing only this workflow on master.
+            test "$GITHUB_REF" = refs/heads/master
+            git diff --exit-code "$target" HEAD -- . ':(exclude).github/workflows/release.yml'
+            git checkout --detach "$target"
+          else
+            test "$GITHUB_REF" = "refs/tags/$tag"
+            test "$(git rev-parse HEAD)" = "$target"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for master CI on the tagged commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tooling/release-automation.mjs wait-ci
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -16,9 +54,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Full history (and tags) is required by the changelog-builder step below —
-          # a shallow checkout leaves it only the tagged commit itself, which it then
-          # misreads as the repo's root commit, producing an empty "no changes" log.
+          ref: ${{ needs.verify.outputs.sha }}
+          # The changelog needs all commits since the previous tag.
           fetch-depth: 0
 
       - name: Install pnpm
@@ -30,24 +67,12 @@ jobs:
           node-version: 24
           cache: 'pnpm'
 
-      - name: Verify and build plugin
+      - name: Build and check release assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           pnpm install --frozen-lockfile
-          pnpm run ci --release
-
-      - name: Obsidian community preflight
-        uses: obsidianmd/obsidian-workflows@8167caed39664214d82c86fdfa32e06d8d55f61d # v1
-        with:
-          type: plugin
-          # Keep attestation, shipped dist/styles.css and draft creation in this workflow.
-          mode: pr
-          strict: 'true'
-          build: 'false'
-          lint: 'false'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pnpm run verify:bundle --release-ready
 
       - name: Attest build provenance
         if: ${{ !github.event.repository.private }}
@@ -65,6 +90,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           mode: 'COMMIT'
+          toTag: ${{ needs.verify.outputs.tag }}
           configurationJson: |
             {
               "label_extractor": [{
@@ -84,11 +110,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_NOTES: ${{ steps.release_notes.outputs.changelog }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
-
-          gh release create "$tag" \
-            --title="$tag" \
+          node tooling/release-automation.mjs verify-tag
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title="$RELEASE_TAG" \
             --draft \
             --notes "$RELEASE_NOTES" \
             main.js manifest.json dist/styles.css

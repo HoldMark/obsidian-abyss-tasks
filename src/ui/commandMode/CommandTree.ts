@@ -1,10 +1,10 @@
 import type { App, Component } from 'obsidian';
 import type { ContentPlanV1, TaskTreeV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
-import { commandMessage } from '../../ai/commandMessages';
 import { checkedWriteResult, commandPlanViews } from '../../ai/commandSchemas';
 import type { CommandSessionOwner } from '../../ai/CommandSessionOwner';
 import type { CommandJournalEntry, CommandSessionSnapshot } from '../../ai/commandTypes';
+import { messagesVersion, t } from '../../languages/messages';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import { runAsyncAction } from '../runAsyncAction';
 import {
@@ -14,6 +14,8 @@ import {
   type TaskTreeDisplayMount,
   type TaskTreeDisplayOptions,
 } from '../taskTreeDisplay';
+import { CommandDependencyBadges } from './CommandDependencyBadges';
+import { renderCommandDependencies } from './commandDependencyDisplay';
 import {
   commandCommentDisplay,
   commandNodeFields,
@@ -50,6 +52,7 @@ export interface CommandTreeOptions {
   readonly registry: StatusRegistry;
   readonly component: Component;
   readonly presentation: CommandPresentationMemory;
+  readonly dependencyHost: HTMLElement;
   readonly projectTaskHost: (id: string) => HTMLElement | undefined;
   readonly isCurrent: () => boolean;
   readonly failure: (message: string) => void;
@@ -104,6 +107,7 @@ function receiptPairs(entry: CommandJournalEntry): ReadonlyArray<{
 }
 function projectionSignature(state: CommandSessionSnapshot): string {
   return JSON.stringify([
+    messagesVersion(),
     state.id,
     state.recovery,
     state.blocked,
@@ -143,6 +147,7 @@ export class CommandTree {
   private readonly keys = new Map<string, string>();
   private previous = new Map<string, CommandNodeFields>();
   private readonly bindings = new Map<string, CommandTaskBinding>();
+  private readonly badges: CommandDependencyBadges;
   private readonly expanded = new Map<string, TaskTreeV1>();
   private readonly reading = new Set<string>();
   private signature = '';
@@ -154,6 +159,7 @@ export class CommandTree {
     private readonly options: CommandTreeOptions,
   ) {
     this.state = options.owner.snapshot();
+    this.badges = new CommandDependencyBadges(options.owner, options.registry);
     this.scope = host.createDiv({ cls: 'abyss-command-tree-scope abyss-command-scope-label' });
     this.scope.hidden = true;
     host.after(this.scope);
@@ -198,7 +204,9 @@ export class CommandTree {
   update(state: CommandSessionSnapshot): void {
     if (!this.live) return;
     const signature = projectionSignature(state);
-    const sameEvidence = this.state.recoveryEvidence === state.recoveryEvidence;
+    const sameEvidence =
+      this.state.recoveryEvidence === state.recoveryEvidence &&
+      this.state.dependencyReads === state.dependencyReads;
     this.state = state;
     if (signature === this.signature && sameEvidence) return;
     this.signature = signature;
@@ -222,10 +230,10 @@ export class CommandTree {
         this.project(creation, { current, committed, baseline: baseline(creation) }, false),
       );
     roots.push(...this.savedRoots({ current, committed, covered }));
+    this.badges.update(state, this.bindings.values(), this.canExpand());
+    renderCommandDependencies(this.options.dependencyHost, state, this.badges.visible);
     this.scope.hidden = !roots.some((root) => this.incomplete(root));
-    this.scope.textContent = this.scope.hidden
-      ? ''
-      : commandMessage('Incomplete saved tree. Review current source to see the rest.');
+    this.scope.textContent = this.scope.hidden ? '' : t('command.incompleteTree');
     this.previous = current;
     this.retainPresentation();
     this.mount.update(this.displayOptions(roots));
@@ -237,7 +245,7 @@ export class CommandTree {
       motion: true,
       isCurrent: () => this.live && this.options.isCurrent(),
       onRenderFailure: () => {
-        this.options.failure(commandMessage('Could not render the task text.'));
+        this.options.failure(t('command.taskRenderFailed'));
       },
     };
   }
@@ -465,7 +473,7 @@ export class CommandTree {
           app: this.options.app,
           isCurrent: () => this.live && this.options.isCurrent(),
           onRenderFailure: () => {
-            this.options.failure(commandMessage('Could not render the task text.'));
+            this.options.failure(t('command.taskRenderFailed'));
           },
           beforeOpenLink: async ({ href, sourcePath }) => this.options.allowLink(href, sourcePath),
         },
@@ -557,6 +565,7 @@ export class CommandTree {
           before: node.before,
           comparison: node.comparison,
           state: this.state,
+          dependencies: this.badges,
           sessionChanged: this.touched.has(node.tree.target),
           added: node.added,
         });
@@ -659,7 +668,7 @@ export class CommandTree {
           ? { revision: binding.tree.revision }
           : { plan: binding.plan.target, expectedPlanRevision: binding.plan.revision }),
       }),
-      commandMessage('Could not focus this task'),
+      t('command.focusFailed'),
     );
   }
   private canExpand(): boolean {
@@ -681,17 +690,17 @@ export class CommandTree {
         if (!current()) return;
         this.expanded.set(key, tree);
         this.signature = '';
-        this.update(this.options.owner.snapshot());
+        this.update(this.state);
       },
       () => {
         this.reading.delete(key);
-        if (current())
-          this.options.failure(commandMessage('Could not expand the complete task tree.'));
+        if (current()) this.options.failure(t('command.expandTreeFailed'));
       },
     );
   }
   destroy(): void {
     this.live = false;
+    this.badges.destroy();
     this.mount.destroy();
     for (const mount of this.projectMounts.values()) mount.destroy();
     this.projectMounts.clear();

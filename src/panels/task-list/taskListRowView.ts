@@ -1,6 +1,8 @@
 import { setIcon } from 'obsidian';
+import { displayLocale, uiText } from '../../languages/messages';
 import { moment } from '../../obsidianMoment';
 import type { LocalDate, TaskSnapshot } from '../../tasks';
+import { groupCountText } from '../../ui/groupCount';
 import type { TaskRenderOutcome, TaskRenderScope } from '../../ui/taskRenderScope';
 import {
   NO_TASK_LIST_ROWS,
@@ -49,7 +51,8 @@ export function mountGroupHeader<T = TaskSnapshot>(
     if (!live || next.kind !== 'group') return;
     current = next;
     if (element.dataset['rowKey'] !== next.key) element.dataset['rowKey'] = next.key;
-    label.textContent = next.dateGroup === undefined ? `${next.label}  ${next.count}` : next.label;
+    label.textContent =
+      next.dateGroup === undefined ? `${next.label} ${groupCountText(next.count)}` : next.label;
     element.toggleClass('abyss-group-header--first', next.first);
     if (next.sourcePath === undefined) element.removeAttribute('aria-label');
     else element.setAttribute('aria-label', next.sourcePath);
@@ -66,7 +69,12 @@ export function mountGroupHeader<T = TaskSnapshot>(
       setIcon(button, 'plus');
       button.addEventListener('click', click);
     }
-    button.setAttribute('aria-label', `Add task on ${moment(date, 'YYYY-MM-DD').format('LL')}`);
+    button.setAttribute(
+      'aria-label',
+      uiText('addTaskOnValue', {
+        value: moment(date, 'YYYY-MM-DD').locale(displayLocale(moment.locale())).format('LL'),
+      }),
+    );
   };
   update(row);
   return {

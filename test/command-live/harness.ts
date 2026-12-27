@@ -602,6 +602,26 @@ function observedPreparation(
     prepare: async (input) => prepareObservedInput(prepare, input, trace),
   };
 }
+function observedDependencies(
+  { dependencies, previewDependencies }: TasksApiV1['tasks'],
+  trace: Trace,
+): Pick<TasksApiV1['tasks'], 'dependencies' | 'previewDependencies'> {
+  if (dependencies === undefined || previewDependencies === undefined) return {};
+  return {
+    dependencies: async (...args) => {
+      const result = await dependencies(...args);
+      if (result.ok) {
+        const { task, generation } = result.value;
+        trace('dependency-read', { target: task.target, revision: task.revision, generation });
+      }
+      return result;
+    },
+    previewDependencies: async (...args) => {
+      trace('dependency-preview', {});
+      return await previewDependencies(...args);
+    },
+  };
+}
 function observeApi(
   api: TasksApiV1,
   test: EvalCase,
@@ -631,7 +651,11 @@ function observeApi(
     tasks: {
       ...api.tasks,
       ...observedPreparation(api.tasks.prepare, trace),
+      ...observedDependencies(api.tasks, trace),
       setStatus: wrap('tasks.setStatus', setStatus),
+      ...(api.tasks.editDependencies === undefined
+        ? {}
+        : { editDependencies: wrap('tasks.editDependencies', api.tasks.editDependencies) }),
       ...(create === undefined
         ? {}
         : {
@@ -670,6 +694,26 @@ function observeApi(
           },
         }),
   };
+}
+async function selectFixtureTasks(
+  selection: NonNullable<EvalCase['selection']>,
+  api: TasksApiV1,
+  owner: CommandSessionOwner,
+): Promise<void> {
+  try {
+    const { path, lines } = selection;
+    const listed = await api.tasks.list({ path });
+    if (!listed.ok) throw new Error('selection-list-failed');
+    const selected = lines.map((line) => {
+      const item = listed.value.items.find((task) => task.source.line === line);
+      if (item === undefined) throw new Error('selection-task-missing');
+      return item;
+    });
+    if (!(await owner.startTaskSession(selected))) throw new Error('selection-failed');
+  } catch (error) {
+    owner.dispose();
+    throw error;
+  }
 }
 async function createSessionRuntime(input: {
   reviewWrite?: WriteReviewer;
@@ -716,7 +760,7 @@ async function createSessionRuntime(input: {
       id: () => `${test.id}-${++ids}`,
       ...(transitions === undefined ? {} : { transitions }),
     });
-  if (test.profile === 'owner') {
+  if (test.profile === 'owner' || test.selection !== undefined) {
     const memory = commandSessionStorage();
     const store = await CommandSessionStore.open({ ...memory, now });
     ownerStorage = memory;
@@ -734,6 +778,7 @@ async function createSessionRuntime(input: {
       },
     });
     owner.open();
+    if (test.selection !== undefined) await selectFixtureTasks(test.selection, api, owner);
   } else
     session = makeSession({
       save: async (state) => {

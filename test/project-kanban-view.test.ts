@@ -1,6 +1,9 @@
 import { MarkdownRenderer, Menu, Notice } from 'obsidian';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ru from '../i18n/ru.json';
 import { AppState } from '../src/app/AppState';
+import { setMessages } from '../src/languages/messages';
+import { projectCardFields } from '../src/panels/projects/projectCardFields';
 import * as kanbanDrop from '../src/panels/projects/projectKanbanDrop';
 import { isProjectKanbanCustomized } from '../src/panels/projects/ProjectKanbanOptions';
 import type { RenderedCellContext } from '../src/panels/projects/ProjectsOverviewSurface';
@@ -24,7 +27,10 @@ import {
   type ProjectCellChange,
   type ProjectEditResult,
 } from '../src/projects/projectEdits';
-import type { ProjectFieldCatalogItem } from '../src/projects/projectFields';
+import {
+  buildCuratedProjectFieldCatalog,
+  type ProjectFieldCatalogItem,
+} from '../src/projects/projectFields';
 import * as kanbanModel from '../src/projects/projectKanbanModel';
 import {
   buildDefaultProjectKanbanSettings,
@@ -558,7 +564,7 @@ describe('project Kanban overview', () => {
       expect(
         scroll.ownerDocument.getElementById(expectDefined(scroll.getAttribute('aria-labelledby')))
           ?.textContent,
-      ).toBe('Project Kanban board');
+      ).toBe('Project kanban board');
     }
   });
 
@@ -985,6 +991,26 @@ describe('project Kanban overview', () => {
         { id: 'end', visible: true },
       ],
     );
+  });
+
+  it('translates built-in card labels and retains manually named fields', () => {
+    const catalog = buildCuratedProjectFieldCatalog(DEFAULT_SETTINGS.projects);
+    setMessages(ru);
+    try {
+      const fields = projectCardFields(
+        project({}),
+        {
+          fields: [
+            { id: 'progress', visible: true },
+            { id: 'start', visible: true, label: 'Start' },
+          ],
+        },
+        catalog,
+      );
+      expect(fields.map(({ label }) => label)).toEqual([ru.ui.progress, 'Start']);
+    } finally {
+      setMessages(undefined);
+    }
   });
 
   it('renders independent ordered Timeline fields with aliases and date display', () => {
@@ -4778,7 +4804,7 @@ describe('project Kanban overview', () => {
     );
     const label = expectDefined(header.querySelector<HTMLElement>('.abyss-projects-group-label'));
     expect(label.querySelector('a.internal-link')?.textContent).toBe('Lead alias');
-    expect(header.querySelector('.abyss-projects-group-count')?.textContent).toBe('1');
+    expect(header.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
     expect(header.querySelectorAll('.abyss-status-dot')).toHaveLength(1);
     const start = expectDefined(
       host.querySelector<HTMLElement>('.abyss-project-kanban [data-column-id="start"]'),

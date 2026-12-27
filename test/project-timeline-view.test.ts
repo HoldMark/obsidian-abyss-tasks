@@ -224,6 +224,7 @@ describe('ProjectsTimelineView', () => {
     const key = JSON.stringify(['status', `id:${item.statusId}`]);
     settings.collapsedGroups = [key];
     view.update([item], '');
+    expect(host.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
     expect(view.cells().identities).toHaveLength(0);
     view.update([item], 'absent');
     expect(settings.collapsedGroups).toEqual([key]);
@@ -328,7 +329,7 @@ describe('ProjectsTimelineView', () => {
       expect(
         scroll.ownerDocument.getElementById(expectDefined(scroll.getAttribute('aria-labelledby')))
           ?.textContent,
-      ).toBe('Project Timeline');
+      ).toBe('Project timeline');
       expect(scroll.getAttribute('aria-describedby')).toMatch(
         /^abyss-project-timeline-axis-range-/u,
       );

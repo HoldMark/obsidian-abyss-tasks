@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TaskIndex } from '../src/tasks/infrastructure/TaskIndex';
 import { createFixture, FIXTURE_FOLDER } from '../tooling/performance/fixture.mts';
+import { assertProseSources } from '../tooling/performance/native-helpers';
 import { indexScenarios, queryScenarios } from '../tooling/performance/native-scenarios';
 import type { Host } from '../tooling/performance/native-types';
+import { parseOptions } from '../tooling/performance/options';
+import { fixtureScenarioProblem, scenarioIds } from '../tooling/performance/types';
 import {
   canonicalStatusCatalog,
   createAppWithFiles,
@@ -12,6 +15,73 @@ import {
 import { CONCENTRATED_NOTE_AUDIT_TIMEOUT_MS } from './support/timeouts';
 
 describe('performance corpus', () => {
+  it('rejects missing or task-bearing prose sources even with matching root totals', async () => {
+    const plain = `${FIXTURE_FOLDER}/notes/plain.md`,
+      task = `${FIXTURE_FOLDER}/notes/task.md`;
+    const app = await createAppWithFiles({ [plain]: 'Text', [task]: '- [ ] X' });
+    const index = new TaskIndex(app, { statusCatalog: canonicalStatusCatalog() });
+    try {
+      await index.initialize();
+      const sources = index.projectSources();
+      const sizes = { [plain]: { characters: 4, bytes: 4 } };
+      expect(() => {
+        assertProseSources(sources, sizes);
+      }).not.toThrow();
+      expect(() => {
+        assertProseSources(sources, { [task]: { characters: 7, bytes: 7 } });
+      }).toThrow(/task.md/u);
+      await index.refreshSourceExclusion((s) => s.filePath === plain);
+      expect(() => {
+        assertProseSources(sources, sizes);
+      }).toThrow(/plain.md/u);
+    } finally {
+      index.destroy();
+    }
+  });
+  it('includes eligible notes without tasks in sparse startup only', () => {
+    const { fixture } = parseOptions(['--fixture', 'sparse', '--startup']);
+    const sample = createFixture('2026-12-21', fixture);
+    const notes = Object.keys(sample.files).filter((p) => p.startsWith(`${FIXTURE_FOLDER}/notes/`));
+    expect(notes).toHaveLength(2048);
+    expect(notes.every((p) => sample.rootsPerFile[p] === 0)).toBe(true);
+    expect(sample).toMatchObject({ roots: 4000, nodes: 6000 });
+    const identity = { fixtureKind: fixture, startupOnly: true };
+    const expectedScenarios = ['startup.index'];
+    expect(fixtureScenarioProblem({ identity, expectedScenarios })).toBeUndefined();
+    expect(
+      fixtureScenarioProblem({
+        identity: { ...identity, startupOnly: false },
+        expectedScenarios: scenarioIds(fixture, false),
+      }),
+    ).toBeDefined();
+    expect(() => parseOptions(['--fixture', 'sparse'])).toThrow(/startup/u);
+  });
+  it('profiles a long chain alongside independent branches with four-way joins', () => {
+    const { fixture } = parseOptions(['--fixture', 'canvas']);
+    const sample = createFixture('2026-12-15', fixture);
+    const markdown = Object.values(sample.files).join('\n');
+    expect(markdown).toContain('🆔 profile-1999 ⛔ profile-1998');
+    expect(markdown).toContain(
+      '🆔 profile-2009 ⛔ profile-2005, profile-2006, profile-2007, profile-2008',
+    );
+    expect(markdown.match(/⛔/gu)).toHaveLength(3799);
+    expect(scenarioIds(fixture, false)).toEqual([
+      'startup.index',
+      'ui.canvas.open',
+      'ui.canvas.fit',
+      'ui.canvas.focus',
+      'ui.canvas.pan',
+      'ui.canvas.zoom',
+    ]);
+  });
+  it.each(['--startup', '--api', '--command-mode', '--command-stress'])(
+    'keeps Canvas runs separate from %s',
+    (flag) => {
+      expect(() => parseOptions(['--fixture', 'canvas', flag])).toThrow(
+        /Canvas measures|Command profile requires/u,
+      );
+    },
+  );
   async function runConcentratedNoteFixtureAudit() {
     const fixture = createFixture('2026-11-07', 'single-note');
     expect(fixture).toEqual(createFixture('2026-11-07', 'single-note'));

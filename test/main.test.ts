@@ -1,5 +1,6 @@
 import { App, Notice } from 'obsidian';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import ru from '../i18n/ru.json';
 import type { CommandSessionStoragePort } from '../src/ai/CommandSessionStore';
 import type { AppState } from '../src/app/AppState';
 import TaskCalendarPlugin from '../src/main';
@@ -14,7 +15,6 @@ import { latestSettingsSaveRevision } from '../src/settings/settingsSaveRevision
 import { CalendarSettingsTab } from '../src/settings/SettingsTab';
 import type { TaskStorageSettings } from '../src/settings/taskStorageSettings';
 import type { CalendarSettings } from '../src/settings/types';
-import { taskNodeAddress, type TrackedEntry } from '../src/tasks';
 import * as browserSearch from '../src/tasks/infrastructure/search/BrowserTaskSearchBackend';
 import type { TaskIndex } from '../src/tasks/infrastructure/TaskIndex';
 import type { PanelNavigator } from '../src/views/panelNavigation';
@@ -69,7 +69,9 @@ interface WorkspaceLike {
 }
 
 interface PluginLike {
+  readonly languages: TaskCalendarPlugin['languages'];
   readonly providerConnections: TaskCalendarPlugin['providerConnections'];
+  readonly rulesStore: TaskCalendarPlugin['rulesStore'];
   readonly ruleStatuses: TaskCalendarPlugin['ruleStatuses'];
   readonly search: TaskCalendarPlugin['search'];
   app: {
@@ -88,6 +90,7 @@ interface PluginLike {
   stateFiles__: Map<string, string>;
   stateAdapter__: StateAdapterLike;
   commands__: Map<string, { id: string; name: string }>;
+  ribbonActions__: HTMLElement[];
   views__: Map<string, (...args: unknown[]) => unknown>;
   markdownCodeBlockProcessors__: Map<string, (...args: unknown[]) => unknown>;
   settingTabs__: unknown[];
@@ -190,6 +193,7 @@ describe('TaskCalendarPlugin loadSettings', () => {
     // With deterministic status ids, no reset needed
     const expectedDefaults: CalendarSettings = {
       ...DEFAULT_SETTINGS,
+      recognitionLanguages: ['en'],
       projects: buildDefaultProjectsSettings(),
     };
     expect(plugin.settings).toEqual(expectedDefaults);
@@ -969,13 +973,77 @@ describe('TaskCalendarPlugin onload', () => {
     expect(plugin.markdownCodeBlockProcessors__.size).toBe(0);
   });
 
-  it('adds the open-panel command', async () => {
+  it('registers Open view without a global time tracking toggle', async () => {
     const plugin = makePlugin();
     await plugin.onload();
     const cmd = plugin.commands__.get('open-panel');
     expect(cmd).toBeDefined();
     expect(cmd?.id).toBe('open-panel');
     expect(cmd?.name).toBe('Open view');
+    expect(cmd).toHaveProperty('icon', 'list-checks');
+    expect(plugin.commands__.has('toggle-time-tracking')).toBe(false);
+  });
+
+  it('registers Quick capture without assigning a hotkey or opening a panel', async () => {
+    const plugin = makePlugin();
+    await plugin.onload();
+    try {
+      const cmd = plugin.commands__.get('quick-capture');
+      expect(cmd?.name).toBe('Quick capture');
+      expect(cmd).toHaveProperty('icon', 'check');
+      expect(cmd).not.toHaveProperty('hotkeys');
+      expect(plugin.app.workspace.getLeavesOfType(PANEL_VIEW_TYPE)).toHaveLength(0);
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  function withRussianCache(interfaceLanguage: 'en' | 'ru'): PluginLike {
+    const plugin = makePlugin({ interfaceLanguage, recognitionLanguages: ['en', 'ru'] });
+    plugin.stateFiles__.set(
+      '.test-config/plugins/abyss-tasks/locales/ru.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        locale: 'ru',
+        attemptVersion: MANIFEST.version,
+        failed: false,
+        pack: ru,
+      }),
+    );
+    return plugin;
+  }
+
+  it('keeps the original ribbon identity on localized startup and changes only the tooltip', async () => {
+    const plugin = withRussianCache('ru');
+    const registration = vi.spyOn(TaskCalendarPlugin.prototype, 'addRibbonIcon');
+    await plugin.onload();
+    try {
+      expect(registration.mock.calls[0]?.slice(0, 2)).toEqual(['list-checks', 'Open task view']);
+      const ribbon = expectDefined(plugin.ribbonActions__[0]);
+      expect(ribbon.getAttribute('aria-label')).toBe(ru.ui.openTaskView);
+      await plugin.languages.select('en');
+      expect(ribbon.getAttribute('aria-label')).toBe('Open task view');
+      expect(registration).toHaveBeenCalledOnce();
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it('relabels registered commands when switching to a cached language without registering again', async () => {
+    const plugin = withRussianCache('en');
+    await plugin.onload();
+    try {
+      const capture = expectDefined(plugin.commands__.get('quick-capture'));
+      expect(capture.name).toBe('Quick capture');
+      await plugin.languages.select('ru');
+      expect(plugin.commands__.get('quick-capture')).toBe(capture);
+      expect(capture.name).toBe(ru.ui.quickCapture);
+      expect(plugin.commands__.get('open-panel')?.name).toBe(ru.ui.openView);
+      await plugin.languages.select('en');
+      expect(capture.name).toBe('Quick capture');
+    } finally {
+      plugin.onunload();
+    }
   });
 
   it('adds exactly one settings tab', async () => {
@@ -992,6 +1060,75 @@ describe('TaskCalendarPlugin onload', () => {
     expect(cmd).toBeDefined();
     (cmd as unknown as { callback: () => void }).callback();
     expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('keeps rule file operations out of startup and loads saved rules at layout readiness', async () => {
+    const plugin = makePlugin();
+    const path = '.test-config/plugins/abyss-tasks/rules.json';
+    plugin.stateFiles__.set(path, JSON.stringify({ version: 1, groups: [], rules: [] }));
+    await plugin.onload();
+    try {
+      await flushMicrotasks();
+      expect(plugin.stateAdapter__.exists).not.toHaveBeenCalledWith(
+        expect.stringMatching(/(?:automation|rules)\.json/iu),
+      );
+      expect(plugin.stateAdapter__.read).not.toHaveBeenCalledWith(path);
+      plugin.app.workspace.setLayoutReady__();
+      await vi.waitFor(() => {
+        expect(plugin.rulesStore?.state.ready).toBe(true);
+      });
+      expect(plugin.stateAdapter__.read.mock.calls.filter(([file]) => file === path)).toHaveLength(
+        1,
+      );
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it.each([true, false])(
+    'reports a delayed rules failure only while loaded (unload %s)',
+    async (unload) => {
+      const plugin = makePlugin();
+      const path = '.test-config/plugins/abyss-tasks/rules.json';
+      plugin.stateFiles__.set(path, 'unreadable');
+      const read = expectDefined(plugin.stateAdapter__.read.getMockImplementation());
+      const started = deferred<void>();
+      const pending = deferred<void>();
+      plugin.stateAdapter__.read.mockImplementation(async (file) => {
+        if (file !== path) return read(file);
+        started.resolve();
+        await pending.promise;
+        throw new Error('Rules read failed');
+      });
+      const notices = spyOnNotices();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await plugin.onload();
+      try {
+        plugin.app.workspace.setLayoutReady__();
+        await started.promise;
+        if (unload) plugin.onunload();
+        pending.resolve();
+        await flushMicrotasks();
+        if (unload) expect(noticeMessages(notices)).not.toContain('Rules read failed');
+        else expect(noticeMessages(notices)).toContain('Rules read failed');
+      } finally {
+        log.mockRestore();
+        notices.mockRestore();
+        if (!unload) plugin.onunload();
+      }
+    },
+  );
+
+  it('does not start the index or rule migration after unload before layout readiness', async () => {
+    const plugin = makePlugin();
+    await plugin.onload();
+    const initialize = vi.spyOn(plugin.taskIndex, 'initialize').mockResolvedValue(undefined);
+    plugin.onunload();
+    plugin.stateAdapter__.exists.mockClear();
+    plugin.app.workspace.setLayoutReady__();
+    await flushMicrotasks();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(plugin.stateAdapter__.exists).not.toHaveBeenCalled();
   });
 
   it('invokes taskIndex.initialize via onLayoutReady', async () => {
@@ -1125,137 +1262,6 @@ describe('TaskCalendarPlugin onload', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('TaskCalendarPlugin toggle-time-tracking command', () => {
-  const DAY_MS = 86_400_000;
-  const REF = { filePath: 'tasks.md', line: 0, revision: 'r1' } as const;
-
-  function trackedEntry(overrides: Partial<TrackedEntry> = {}): TrackedEntry {
-    return {
-      filePath: REF.filePath,
-      root: REF,
-      target: { type: 'task', ref: REF },
-      address: taskNodeAddress({ type: 'task', ref: REF }),
-      rootAddress: taskNodeAddress({ type: 'task', ref: REF }),
-      title: 'Alpha',
-      status: 'open',
-      entry: {
-        state: 'closed',
-        startMs: 1000,
-        endMs: 2000,
-        relativeLine: 1,
-        originalMarkdown: '  - session',
-      },
-      ...overrides,
-    };
-  }
-
-  async function trackingPlugin(tracking: {
-    readonly active?: readonly TrackedEntry[];
-    readonly recent?: readonly TrackedEntry[];
-  }) {
-    const plugin = makePlugin();
-    await plugin.onload();
-    const windows: Array<readonly [number, number]> = [];
-    const execute = vi.fn(async () => ({ type: 'ok', outcome: { type: 'stopped' } }) as never);
-    const typed = plugin as unknown as {
-      queries: Record<string, unknown>;
-      tasks: { execute: unknown; queries: unknown };
-    };
-    typed.queries = {
-      ...typed.queries,
-      activeEntries: () => tracking.active ?? [],
-      entriesOverlapping: (fromMs: number, toMs: number) => {
-        windows.push([fromMs, toMs]);
-        return tracking.recent ?? [];
-      },
-    };
-    typed.tasks = { ...typed.tasks, queries: typed.queries, execute };
-    const notices: unknown[] = [];
-    vi.spyOn(
-      Notice.prototype as unknown as { constructor__(message: unknown, duration?: number): void },
-      'constructor__',
-    ).mockImplementation((message: unknown) => {
-      notices.push(message);
-    });
-    const command = plugin.commands__.get('toggle-time-tracking');
-    return {
-      plugin,
-      execute,
-      notices,
-      windows,
-      command,
-      run: async () => {
-        await (command as unknown as { callback: () => Promise<void> }).callback();
-        await flushMicrotasks();
-      },
-    };
-  }
-
-  it('is registered with its palette name', async () => {
-    const harness = await trackingPlugin({});
-    expect(harness.command?.id).toBe('toggle-time-tracking');
-    expect(harness.command?.name).toBe('Pause or resume the most recently tracked task');
-  });
-
-  it('pauses the most recently started task when several are running', async () => {
-    const running = (startMs: number, line: number) =>
-      trackedEntry({
-        target: { type: 'task', ref: { ...REF, line } },
-        entry: { state: 'running', startMs, relativeLine: 1, originalMarkdown: '  - recorded →' },
-      });
-    const latest = running(2000, 3);
-    const harness = await trackingPlugin({ active: [running(1000, 0), latest, running(1500, 8)] });
-    await harness.run();
-    expect(harness.execute).toHaveBeenCalledWith({ type: 'stop-tracking', parent: latest.target });
-    expect(harness.notices).toEqual([]);
-  });
-
-  it('resumes the most recent task of the last seven days', async () => {
-    const harness = await trackingPlugin({ recent: [trackedEntry()] });
-
-    await harness.run();
-
-    expect(harness.execute).toHaveBeenCalledWith({
-      type: 'start-tracking',
-      parent: { type: 'task', ref: REF },
-    });
-    // The same window the rail widget groups, so the two never disagree about what is recent: seven
-    // whole local days, both ends on a local midnight rather than on the instant of the keystroke.
-    const [window] = harness.windows;
-    expect(window).toBeDefined();
-    const [fromMs, toMs] = window as [number, number];
-    expect(toMs - fromMs).toBe(7 * DAY_MS);
-    for (const edge of [fromMs, toMs]) {
-      const local = new Date(edge);
-      expect([
-        local.getHours(),
-        local.getMinutes(),
-        local.getSeconds(),
-        local.getMilliseconds(),
-      ]).toEqual([0, 0, 0, 0]);
-    }
-    expect(harness.notices).toEqual([]);
-  });
-
-  it('refuses to resume a finished task', async () => {
-    const harness = await trackingPlugin({ recent: [trackedEntry({ status: 'done' })] });
-
-    await harness.run();
-
-    expect(harness.execute).not.toHaveBeenCalled();
-    expect(harness.notices).toEqual(['There is no recent task to resume']);
-  });
-
-  it('says so when nothing was tracked recently', async () => {
-    const harness = await trackingPlugin({});
-
-    await harness.run();
-
-    expect(harness.execute).not.toHaveBeenCalled();
-    expect(harness.notices).toEqual(['There is no recent task to resume']);
   });
 });
 
@@ -1985,6 +1991,7 @@ it('shares one lazy command owner and persists input in scoped JSON outside sett
   let raw: unknown = null;
   const written: string[] = [];
   vi.spyOn(plugin.app, 'loadLocalStorage').mockImplementation((key) => {
+    if (key === 'abyss-tasks-mcp') return null;
     expect(key).toBe('abyss-tasks:command-sessions:v1');
     return structuredClone(raw);
   });
@@ -2085,7 +2092,11 @@ it('lets an already-open command owner use research after settings are corrected
     expect(plugin.getCommandSessionOwner()).toBe(owner);
     await owner.submit('Compare choices');
     expect(search).toHaveBeenCalledTimes(1);
-    expect(owner.snapshot().status).toEqual({ kind: 'ready', message: 'Ready.' });
+    expect(owner.snapshot().status).toEqual({
+      kind: 'ready',
+      message: 'Ready.',
+      ref: { key: 'ready' },
+    });
     owner.dispose();
   } finally {
     plugin.onunload();
@@ -2228,7 +2239,12 @@ it.each(['before', 'after'] as const)(
         snapshot,
       })),
     };
-    vi.spyOn(first.app, 'loadLocalStorage').mockImplementation(() => structuredClone(legacy));
+    const readLegacy = (key: string): unknown => {
+      if (key === 'abyss-tasks-mcp') return null;
+      expect(key).toBe('abyss-tasks:command-sessions:v1');
+      return structuredClone(legacy);
+    };
+    vi.spyOn(first.app, 'loadLocalStorage').mockImplementation(readLegacy);
     const clear = vi.spyOn(first.app, 'saveLocalStorage').mockImplementation((_key, value) => {
       legacy = value;
     });
@@ -2253,7 +2269,7 @@ it.each(['before', 'after'] as const)(
     first.onunload();
     const next = makePlugin() as unknown as TaskCalendarPlugin;
     Object.assign(next.app.vault, { adapter: first.app.vault.adapter });
-    vi.spyOn(next.app, 'loadLocalStorage').mockImplementation(() => structuredClone(legacy));
+    vi.spyOn(next.app, 'loadLocalStorage').mockImplementation(readLegacy);
     vi.spyOn(next.app, 'saveLocalStorage').mockImplementation((key, value) => {
       first.app.saveLocalStorage(key, value);
     });

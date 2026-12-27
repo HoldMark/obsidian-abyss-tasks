@@ -1,3 +1,4 @@
+import { isLocaleId, legacyRecognition, localeIds } from '../languages/LocaleService';
 import { normalizeTag, type TagRenameChange } from '../markdown/tagSyntax';
 import {
   isMalformedProjectKanbanSettings,
@@ -13,6 +14,13 @@ import {
 } from '../projects/projectTimelineSettings';
 import { ACTIVE_STATUS_GROUPS, TYPE_ORDER } from '../status/statusConstants';
 import {
+  isMalformedTaskCanvasSettings,
+  normalizeTaskCanvasSettings,
+  readCanvasViewport,
+} from '../task-lists/taskCanvasSettings';
+import {
+  dependencyPreference,
+  invalidDependencyFilter,
   isMalformedTaskKanbanSettings,
   normalizeTaskKanbanSettings,
 } from '../task-lists/taskKanbanSettings';
@@ -22,6 +30,11 @@ import {
 } from '../task-lists/taskTimelineSettings';
 import type { TaskStatusType } from '../tasks/domain/types';
 import { getListViewDefaults } from './defaults';
+import {
+  mcpPreferencesSchema,
+  type McpPreferences,
+  type McpPreferencesStore,
+} from './mcpPreferences';
 import { migrateSettings } from './migration';
 import { normalizeTagFilters } from './tagFilters';
 import { prepareTagViewStateRename } from './tagViewState';
@@ -71,11 +84,10 @@ interface LoadedState {
   readonly decoded: DecodedViews;
 }
 
-interface StateLoadOutcome {
-  readonly kind: 'missing' | 'valid' | 'unavailable';
-  readonly loaded?: LoadedState;
-  readonly issue?: SettingsPersistenceIssue;
-}
+type StateLoadOutcome =
+  | { kind: 'missing' }
+  | { kind: 'valid'; loaded: LoadedState }
+  | { kind: 'unavailable'; issue: SettingsPersistenceIssue };
 
 const GROUP_BY_VALUES = new Set<ListViewState['groupBy']>([
   'none',
@@ -120,13 +132,20 @@ function migratedStatusGroups(show: unknown): ListViewState['statusGroups'] {
   return undefined;
 }
 
+function isTaskCollectionView(value: unknown): value is NonNullable<ListViewState['view']> {
+  return value === 'list' || value === 'kanban' || value === 'timeline' || value === 'canvas';
+}
+
 function normalizeTaskCollectionPreferences(
   value: Record<string, unknown>,
-): Pick<ListViewState, 'view' | 'kanban' | 'timeline'> {
+): Pick<ListViewState, 'view' | 'kanban' | 'timeline' | 'canvas' | 'canvasViewport'> {
+  const canvasViewport = readCanvasViewport(value['canvasViewport']);
   return {
-    ...(value['view'] === 'list' || value['view'] === 'kanban' || value['view'] === 'timeline'
-      ? { view: value['view'] }
-      : {}),
+    ...(canvasViewport !== undefined && { canvasViewport }),
+    ...(isTaskCollectionView(value['view']) ? { view: value['view'] } : {}),
+    ...(value['canvas'] === undefined
+      ? {}
+      : { canvas: normalizeTaskCanvasSettings(value['canvas']) }),
     ...(value['timeline'] === undefined
       ? {}
       : { timeline: normalizeTaskTimelineSettings(value['timeline']) }),
@@ -154,6 +173,7 @@ function normalizeListViewState(value: Record<string, unknown>, key: string): Li
     : migratedStatusGroups(value['show']);
   return {
     ...normalizeTaskCollectionPreferences(value),
+    ...dependencyPreference(value['dependencyFilter']),
     groupBy,
     sortBy: { field, dir },
     filters: Array.isArray(value['filters'])
@@ -211,6 +231,10 @@ function isMalformedListViewState(value: Record<string, unknown>): boolean {
 
 function malformedTaskCollectionPreferences(entry: Record<string, unknown>): boolean {
   return (
+    invalidDependencyFilter(entry['dependencyFilter']) ||
+    (entry['canvasViewport'] !== undefined &&
+      readCanvasViewport(entry['canvasViewport']) === undefined) ||
+    isMalformedTaskCanvasSettings(entry['canvas']) ||
     isMalformedTaskKanbanSettings(entry['kanban']) ||
     isMalformedTaskTimelineSettings(entry['timeline'])
   );
@@ -496,6 +520,19 @@ function normalizeFirstDayOfWeek(
     : fallback;
 }
 
+function languagePreferences(
+  data: Record<string, unknown>,
+): Pick<CalendarSettings, 'interfaceLanguage' | 'recognitionLanguages'> {
+  const selected = data['interfaceLanguage'];
+  const saved = data['recognitionLanguages'];
+  const inherited = Object.keys(data).length > 0 ? legacyRecognition : [];
+  const previous: readonly unknown[] = Array.isArray(saved) ? saved : inherited;
+  return {
+    interfaceLanguage: isLocaleId(selected) ? selected : 'auto',
+    recognitionLanguages: localeIds.filter((id) => id === 'en' || previous.includes(id)),
+  };
+}
+
 function composeSettings(
   rawStatic: Record<string, unknown>,
   decoded: DecodedViews,
@@ -504,7 +541,11 @@ function composeSettings(
   const staticData = detached(rawStatic);
   stripMovedFields(staticData);
   const migration = migrateSettings(staticData);
-  const settings = Object.assign(detached(defaults), staticData) as CalendarSettings;
+  const settings = Object.assign(
+    detached(defaults),
+    staticData,
+    languagePreferences(rawStatic),
+  ) as CalendarSettings;
   settings.firstDayOfWeek = normalizeFirstDayOfWeek(
     staticData['firstDayOfWeek'],
     defaults.firstDayOfWeek,
@@ -533,17 +574,37 @@ function composeSettings(
   return { settings, notices };
 }
 
+function layoutBase(
+  raw: unknown,
+  layout: 'kanban' | 'timeline' | 'canvas',
+): Record<string, unknown> {
+  const previous = isRecord(raw) ? detached(raw) : {};
+  if (layout !== 'canvas') delete previous['dependencyFilter'];
+  else delete previous['branchOrder'];
+  return previous;
+}
+function mergeCanvasViewport(entry: Record<string, unknown>, value: ListViewState): void {
+  const previousViewport = entry['canvasViewport'];
+  if (value.canvasViewport !== undefined)
+    entry['canvasViewport'] = {
+      ...(isRecord(previousViewport) ? previousViewport : {}),
+      ...value.canvasViewport,
+    };
+  else delete entry['canvasViewport'];
+}
 function mergeTaskCollectionPreferences(
   entry: Record<string, unknown>,
   value: ListViewState,
 ): void {
+  delete entry['dependencyFilter'];
+  Object.assign(entry, dependencyPreference(value.dependencyFilter));
+  mergeCanvasViewport(entry, value);
   if (value.view !== undefined) entry['view'] = value.view;
-  else if (entry['view'] === 'list' || entry['view'] === 'kanban' || entry['view'] === 'timeline')
-    delete entry['view'];
-  for (const layout of ['kanban', 'timeline'] as const) {
+  else if (isTaskCollectionView(entry['view'])) delete entry['view'];
+  for (const layout of ['kanban', 'timeline', 'canvas'] as const) {
     const current = value[layout];
     if (current === undefined) continue;
-    const previous = isRecord(entry[layout]) ? detached(entry[layout]) : {};
+    const previous = layoutBase(entry[layout], layout);
     entry[layout] = {
       ...previous,
       ...detached(current),
@@ -770,7 +831,7 @@ function isRecognizedViewSchema(version: unknown): boolean {
   return version === 1 || version === 2 || version === SAVED_VIEW_STATE_SCHEMA_VERSION;
 }
 
-function parseState(text: string, defaults: CalendarSettings): LoadedState {
+function parseEnvelope(text: string): Record<string, unknown> & { views: Record<string, unknown> } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -786,8 +847,21 @@ function parseState(text: string, defaults: CalendarSettings): LoadedState {
     throw new Error('Saved view state schema is missing or invalid.');
   }
   if (!isRecord(parsed['views'])) throw new Error('Saved view state views are missing or invalid.');
-  const decoded = decodeViews(parsed['views'], defaults);
-  return { envelope: parsed, decoded };
+  return { ...parsed, views: parsed['views'] };
+}
+
+function parseState(text: string, defaults: CalendarSettings): LoadedState {
+  const envelope = parseEnvelope(text);
+  return { envelope, decoded: decodeViews(envelope.views, defaults) };
+}
+
+function desktopPreferences(mcp: unknown): McpPreferences | undefined {
+  if (mcp === undefined) return undefined;
+  if (!isRecord(mcp)) throw new Error('Invalid MCP preferences in state.json.');
+  if (!hasOwn(mcp, 'desktop')) return undefined;
+  const parsed = mcpPreferencesSchema.safeParse(mcp['desktop']);
+  if (!parsed.success) throw new Error('Invalid desktop MCP preferences in state.json.');
+  return parsed.data;
 }
 
 function staticRecord(value: unknown): Record<string, unknown> {
@@ -810,10 +884,12 @@ export function isViewStateWritesSuspended(error: unknown): error is ViewStateWr
 }
 
 /** Owns the two settings documents and serializes every durable write. */
-export class SettingsPersistenceCoordinator {
+export class SettingsPersistenceCoordinator implements McpPreferencesStore {
   private queue: Promise<void> = Promise.resolve();
   private lastStaticSerialized: string | undefined;
   private lastStateSerialized: string | undefined;
+  private stateWriteUnconfirmed = false;
+  private mcpRollback: { attempted: string; previous: string } | undefined;
   private rawStateEnvelope: Record<string, unknown> | undefined;
   private stateRecovery: SavedViewStateRecovery | undefined;
   private guardedLegacyStatic: Record<string, unknown> | undefined;
@@ -828,31 +904,21 @@ export class SettingsPersistenceCoordinator {
     } catch (cause) {
       throw errorWithCause('Could not read static plugin settings.', cause);
     }
-    const state = await this.loadState(defaults);
-    if (state.kind === 'valid' && state.loaded !== undefined) {
+    const marked = isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER]);
+    const state = await this.loadState(defaults, marked);
+    if (state.kind === 'valid')
       return this.installRecognizedState(rawStatic, state.loaded, defaults);
-    }
-    if (state.kind === 'unavailable' && state.issue !== undefined) {
-      this.stateWritesSuspended = true;
-      this.guardedLegacyStatic = detached(rawStatic);
-      const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
-      composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
-        composed.settings.projects,
-      );
-      this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
-      return { ...composed, issues: [state.issue] };
-    }
-    if (isRecognizedViewSchema(rawStatic[STATIC_SAVED_VIEW_STATE_MARKER])) {
-      const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
-      composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
-        composed.settings.projects,
-      );
-      // Recreating missing state must verify durability before clearing stale fields or its marker.
-      this.guardedLegacyStatic = detached(rawStatic);
-      this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
-      return { ...composed, issues: [] };
-    }
-    return this.migrateLegacyState(rawStatic, defaults);
+    if (state.kind === 'missing' && !marked) return this.migrateLegacyState(rawStatic, defaults);
+
+    if (state.kind === 'unavailable') this.stateWritesSuspended = true;
+    // Keep legacy fields until replacement state has been written and verified.
+    this.guardedLegacyStatic = detached(rawStatic);
+    const composed = composeSettings(rawStatic, decodeViews({}, defaults), defaults);
+    composed.settings.projects.table = buildDefaultConfiguredProjectTableSettings(
+      composed.settings.projects,
+    );
+    this.lastStaticSerialized = serialize(this.staticDocument(composed.settings));
+    return { ...composed, issues: state.kind === 'unavailable' ? [state.issue] : [] };
   }
 
   saveSettings(settings: CalendarSettings): Promise<void> {
@@ -870,27 +936,107 @@ export class SettingsPersistenceCoordinator {
   saveViewState(settings: CalendarSettings): Promise<void> {
     if (this.stateWritesSuspended) return Promise.reject(new ViewStateWritesSuspendedError());
     const payload = createStateEnvelope(settings, this.rawStateEnvelope, this.stateRecovery);
-    const serialized = serialize(payload);
     // Later snapshots merge against the latest queued intent, including deletions. Completion
     // must never replace newer staged extensions; a failed write remains retryable from this draft.
     this.rawStateEnvelope = payload;
     const upgradeStatic =
       this.guardedLegacyStatic === undefined ? undefined : createStaticDocument(settings);
     return this.enqueue(async () => {
-      if (serialized !== this.lastStateSerialized) {
-        await this.port.state.write(this.port.state.path, serialized);
-        if (upgradeStatic !== undefined) {
-          const verified = await this.port.state.read(this.port.state.path);
-          if (verified !== serialized)
-            throw new Error('Could not verify saved view state upgrade.');
-        }
-        this.lastStateSerialized = serialized;
-      }
+      await this.writeViews(payload, upgradeStatic !== undefined);
       if (upgradeStatic !== undefined) {
         await this.port.saveStatic(upgradeStatic);
         this.lastStaticSerialized = serialize(upgradeStatic);
         this.guardedLegacyStatic = undefined;
       }
+    });
+  }
+
+  private async currentState(): Promise<string | undefined> {
+    const { state } = this.port;
+    if (this.lastStateSerialized === undefined && !(await state.exists(state.path))) {
+      this.mcpRollback = undefined;
+      return undefined;
+    }
+    const text = await state.read(state.path);
+    // Keep an uncertain policy out of later view saves, even if the first
+    // rollback read also failed. Never restore over different bytes from sync.
+    const rollback = this.mcpRollback;
+    if (rollback?.attempted === text) {
+      await this.writeState(rollback.previous, 'restored MCP preferences in state.json');
+      this.mcpRollback = undefined;
+      return rollback.previous;
+    }
+    this.mcpRollback = undefined;
+    if (text !== this.lastStateSerialized) this.stateWriteUnconfirmed = true;
+    return text;
+  }
+
+  private async writeViews(payload: Record<string, unknown>, upgrade: boolean): Promise<void> {
+    let serialized = serialize(payload);
+    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
+    const current = await this.currentState();
+    // Sync and previous queued MCP jobs may have replaced the policy. Only the
+    // view fields belong to this save. Don't revive a removed desktop record.
+    if (current !== undefined) {
+      const envelope = parseEnvelope(current);
+      serialized = serialize({
+        ...envelope,
+        schemaVersion: payload['schemaVersion'],
+        views: payload['views'],
+        recovery: payload['recovery'] ?? envelope['recovery'],
+      });
+    }
+    await this.writeState(serialized, upgrade ? 'saved view state upgrade' : undefined);
+  }
+
+  private async writeState(serialized: string, verify?: string): Promise<void> {
+    if (!this.stateWriteUnconfirmed && serialized === this.lastStateSerialized) return;
+    // A failed write or readback may still have changed the file. The next queued save
+    // must write even if its desired bytes match the last confirmed state.
+    this.stateWriteUnconfirmed = true;
+    await this.port.state.write(this.port.state.path, serialized);
+    if (verify !== undefined && (await this.port.state.read(this.port.state.path)) !== serialized)
+      throw new Error(`Could not verify ${verify}.`);
+    this.lastStateSerialized = serialized;
+    this.stateWriteUnconfirmed = false;
+  }
+
+  readDesktopMcp(): McpPreferences | undefined {
+    if (this.stateWritesSuspended) throw new ViewStateWritesSuspendedError();
+    return desktopPreferences(this.rawStateEnvelope?.['mcp']);
+  }
+
+  async saveDesktopMcp(value: McpPreferences): Promise<void> {
+    this.readDesktopMcp();
+    const snapshot = mcpPreferencesSchema.parse(value);
+    await this.enqueue(async () => {
+      // A view change may be staged, failed or awaiting a schema upgrade. Patch only the
+      // last committed document, preserving its schema, extensions and recovery data.
+      const previous =
+        (await this.currentState()) ??
+        serialize({ schemaVersion: SAVED_VIEW_STATE_SCHEMA_VERSION, views: {} });
+      const envelope = parseEnvelope(previous);
+      if (
+        JSON.stringify(desktopPreferences(envelope['mcp'])) !==
+        JSON.stringify(this.readDesktopMcp())
+      )
+        throw new Error(
+          'MCP settings changed on another device. Reload the plugin before editing them.',
+        );
+      const mcp = isRecord(envelope['mcp']) ? envelope['mcp'] : {};
+      const desktop = isRecord(mcp['desktop']) ? mcp['desktop'] : {};
+      mcp['desktop'] = { ...desktop, ...snapshot };
+      envelope['mcp'] = mcp;
+      const attempted = serialize(envelope);
+      try {
+        await this.writeState(attempted, 'desktop MCP preferences in state.json');
+      } catch (cause) {
+        this.mcpRollback = { attempted, previous };
+        await this.currentState();
+        throw cause;
+      }
+      this.rawStateEnvelope ??= envelope;
+      this.rawStateEnvelope['mcp'] = mcp;
     });
   }
 
@@ -921,24 +1067,26 @@ export class SettingsPersistenceCoordinator {
     return this.saveViewState(settings);
   }
 
-  private async loadState(defaults: CalendarSettings): Promise<StateLoadOutcome> {
-    let exists: boolean;
+  private async loadState(defaults: CalendarSettings, marked: boolean): Promise<StateLoadOutcome> {
+    const { state } = this.port;
+    let text: string;
     try {
-      exists = await this.port.state.exists(this.port.state.path);
+      // Only unmarked settings can trigger migration. For an existing installation,
+      // avoid a second trip through the mobile adapter unless the read fails.
+      if (!marked && !(await state.exists(state.path))) return { kind: 'missing' };
+      try {
+        text = await state.read(state.path);
+      } catch (cause) {
+        if (marked && !(await state.exists(state.path))) return { kind: 'missing' };
+        return {
+          kind: 'unavailable',
+          issue: { message: 'Could not read saved view state.', cause },
+        };
+      }
     } catch (cause) {
       return {
         kind: 'unavailable',
         issue: { message: 'Could not check for saved view state.', cause },
-      };
-    }
-    if (!exists) return { kind: 'missing' };
-    let text: string;
-    try {
-      text = await this.port.state.read(this.port.state.path);
-    } catch (cause) {
-      return {
-        kind: 'unavailable',
-        issue: { message: 'Could not read saved view state.', cause },
       };
     }
     try {

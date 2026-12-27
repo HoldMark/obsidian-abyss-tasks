@@ -1,4 +1,4 @@
-import { Platform } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { ShortcutActionId } from '../src/settings/shortcuts';
@@ -18,7 +18,7 @@ import {
   type QuickCapturePhase,
 } from '../src/ui/taskCapture/QuickCaptureCoordinator';
 import { TaskCaptureController } from '../src/ui/taskCapture/TaskCaptureController';
-import { cssDeclarations } from './cssHelpers';
+import { cssDeclarations, cssDeclarationText } from './cssHelpers';
 import {
   cssRuleParts,
   deferred,
@@ -163,15 +163,20 @@ describe('QuickCaptureCoordinator', () => {
   });
 
   it('lets narrow task-header controls wrap only when their content requires it', () => {
-    const compactControls = declarationsFor(
-      ':is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-controls',
-    );
+    const compactControls = declarationsFor('.abyss-task-header .abyss-center-controls');
 
     expect(compactControls).toContain('flex: 1 1 auto');
     expect(compactControls).toContain('min-inline-size: 0');
     expect(compactControls).toContain('flex-wrap: wrap');
     expect(compactControls).not.toContain('flex: 1 1 100%');
     expect(compactControls).not.toContain('margin-inline-start: 0');
+  });
+
+  it('reserves the native header above global quick capture only when native bars are active', () => {
+    const native = declarationsFor('body.has-native-chrome .abyss-global-quick-capture');
+    expect(native).toContain('var(--safe-area-inset-top');
+    expect(native).toContain('var(--view-header-height, var(--size-4-16))');
+    expect(declarationsFor('.abyss-global-quick-capture')).not.toContain('--view-header-height');
   });
 
   it('keeps the stable host out of flow and width-clamped with theme-token styling', () => {
@@ -187,7 +192,10 @@ describe('QuickCaptureCoordinator', () => {
     expect(shellRules).toMatch(/display:\s*flex/u);
     expect(shellRules).toMatch(/min-inline-size:\s*0/u);
     expect(hostRules).toMatch(/position:\s*absolute/u);
-    expect(hostRules).toMatch(/inset-inline:\s*var\(--abyss-quick-capture-edge\)/u);
+    expect(hostRules).toContain('inset-inline: var(--size-4-4, 1rem)');
+    expect(declarationsFor('.abyss-global-quick-capture')).toContain(
+      'inset-inline: max(var(--size-4-4), env(safe-area-inset-left), env(safe-area-inset-right))',
+    );
     expect(hostRules).toMatch(/inline-size:\s*auto/u);
     expect(hostRules).toMatch(/max-inline-size:\s*36rem/u);
     expect(hostRules).toMatch(/margin-inline:\s*auto/u);
@@ -206,9 +214,12 @@ describe('QuickCaptureCoordinator', () => {
     expect(css).toMatch(
       /:is\(\.abyss-layout--tasks,\s*\.abyss-layout--rules\)\s*>\s*\.abyss-right\.is-compact-open\s*\{[\s\S]*?position:\s*absolute[\s\S]*?z-index:/u,
     );
-    expect(css).toMatch(
-      /\.abyss-layout--tasks\s+button\.abyss-compact-pane-button\.is-compact-available\s*\{\s*display:\s*inline-flex/u,
-    );
+    expect(
+      cssDeclarationText(
+        css,
+        ':is(.abyss-layout--tasks, .abyss-layout--statistics, .abyss-layout--project-dashboard) button.abyss-compact-pane-button.is-compact-available',
+      ),
+    ).toContain('display: inline-flex');
   });
 
   it('keeps the hovered Q input on the menu surface and uses one softened theme accent for focus', () => {
@@ -305,6 +316,91 @@ describe('QuickCaptureCoordinator', () => {
     expect(document.activeElement).toBe(input);
     expect(h.resolveTarget).toHaveBeenCalledOnce();
     expect(h.host.querySelectorAll('.abyss-capture-surface')).toHaveLength(1);
+  });
+
+  it.each(['', '   '])(
+    'dismisses ordinary empty Enter (%j) and restores the opener',
+    async (value) => {
+      const opener = document.body.createEl('button');
+      mounted.push(opener);
+      opener.focus();
+      const execute = vi.fn<TaskCreateSession['execute']>(async () => success());
+      const h = harness(async (context) => target(context, 'Empty', execute));
+      const input = await open(h);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+      expect(input.isConnected).toBe(true);
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      expect(input.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it('submits edited text and dismisses an untouched date hint on the next Enter', async () => {
+    const opener = document.body.createEl('button');
+    mounted.push(opener);
+    opener.focus();
+    const execute = vi.fn<TaskCreateSession['execute']>(async () => success());
+    const resolver = new CaptureTargetResolver(
+      { planCreate: async () => readySession(execute) },
+      DEFAULT_SETTINGS,
+      () => localDate('2026-10-14'),
+    );
+    const h = harness((context) => resolver.resolve(context));
+    h.setContext({ type: 'list', selection: 'today', date: localDate('2026-10-16') });
+    const input = await open(h);
+    expect(input.value).toBe(' 📅 2026-10-16');
+    input.value = `Review${input.value}`;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushMicrotasks(0);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ markdownBody: 'Review 📅 2026-10-16' }),
+    );
+    expect(input.value).toBe(' 📅 2026-10-16');
+    expect(input.isConnected).toBe(true);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(input.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it('returns to an editor adopted from the main window by a popout on empty Enter', async () => {
+    const frame = document.body.createEl('iframe');
+    mounted.push(frame);
+    const doc = expectDefined(frame.contentDocument);
+    const h = harness();
+    const opener = document.body.createEl('textarea');
+    opener.value = 'Selected text';
+    doc.body.append(opener, h.host);
+    opener.focus();
+    opener.setSelectionRange(2, 6);
+    const input = await open(h);
+    expect(doc.activeElement).toBe(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(doc.activeElement).toBe(opener);
+    expect([opener.selectionStart, opener.selectionEnd]).toEqual([2, 6]);
+  });
+
+  it('cancels a pending resolution with Escape and ignores a late failure', async () => {
+    const pending = deferred<void>();
+    const h = harness(async () => {
+      await pending.promise;
+      throw new Error('secret');
+    });
+    const errors = vi.spyOn(console, 'error');
+    h.coordinator.openOrFocus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(phase(h)).toBe('closed');
+    pending.resolve();
+    await flushMicrotasks(0);
+    expect(errors).not.toHaveBeenCalled();
+    expect(h.release).toHaveBeenCalledOnce();
   });
 
   it('closes an empty capture only for an outside pointer and releases its owner once', async () => {
@@ -617,6 +713,11 @@ describe('QuickCaptureCoordinator', () => {
   });
 
   it('contains a rejected target resolution and returns to closed ownership', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const notices = vi.spyOn(
+      Notice.prototype as unknown as { constructor__(message: string): void },
+      'constructor__',
+    );
     const h = harness(async () => await Promise.reject(new Error('target failed')));
 
     h.coordinator.openOrFocus();
@@ -625,6 +726,11 @@ describe('QuickCaptureCoordinator', () => {
     expect(phase(h)).toBe('closed');
     expect(h.release).toHaveBeenCalledOnce();
     expect(h.host.children).toHaveLength(0);
+    expect(errors).toHaveBeenCalledOnce();
+    expect(notices).toHaveBeenCalledOnce();
+    expect(notices.mock.calls[0]?.[0]).toMatch(/quick capture/iu);
+    expect(String(errors.mock.calls)).not.toContain('target failed');
+    expect(String(notices.mock.calls)).not.toContain('target failed');
   });
 
   it('keeps Enter and Escape owned by the capture surface', async () => {

@@ -1,5 +1,6 @@
 import { Component, Platform, type App } from 'obsidian';
 import type { AppState } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { LinkToken } from '../../markdown/links';
 import type { StatusRegistry } from '../../status/StatusRegistry';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../../ui/attachmentDrop';
 import { commentPreview } from '../../ui/commentPreview';
 import { isImeOwnedEvent } from '../../ui/ime';
+import { inspectorTitleEditor } from '../../ui/inspectorTaskElements';
 import type { InteractionOwnershipPort } from '../../ui/interactionOwnership';
 import { LinkEditModal } from '../../ui/LinkEditModal';
 import type { OwnedTaskSelectionProof } from '../../ui/ownedTaskSelection';
@@ -109,14 +111,47 @@ function renderedHeight(element: HTMLElement | null): number {
   return height > 0 ? height : element.offsetHeight;
 }
 
-function replaceCommentText(row: HTMLElement): HTMLTextAreaElement {
+function replaceCommentText(row: HTMLElement, value: string): HTMLTextAreaElement {
   const text = row.querySelector<HTMLElement>('.abyss-comment-text');
   const height = renderedHeight(text);
   const textarea = row.createEl('textarea', { cls: 'abyss-comment-edit-input' });
+  textarea.value = value;
   text?.replaceWith(textarea);
   if (height > 0) textarea.setCssStyles({ height: `${height}px` });
   row.addClass('is-editing');
   return textarea;
+}
+
+export function growCommentEditor(textarea: HTMLElement): void {
+  const required = textarea.scrollHeight;
+  if (required > textarea.clientHeight) textarea.setCssStyles({ height: `${required}px` });
+}
+
+function fitCommentEditor(textarea: HTMLTextAreaElement, owner: Component): void {
+  // The preview may show only the first line. Fit the full source before selecting it.
+  const grow = (): void => {
+    growCommentEditor(textarea);
+  };
+  grow();
+  owner.registerDomEvent(textarea, 'input', grow);
+  const win = textarea.ownerDocument.defaultView;
+  if (win === null || typeof win.ResizeObserver !== 'function') return;
+  let frame: number | undefined;
+  let width = textarea.clientWidth;
+  const observer = new win.ResizeObserver(() => {
+    if (textarea.clientWidth === width) return;
+    width = textarea.clientWidth;
+    if (frame !== undefined) return;
+    frame = win.requestAnimationFrame(() => {
+      frame = undefined;
+      grow();
+    });
+  });
+  observer.observe(textarea);
+  owner.register(() => {
+    observer.disconnect();
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
+  });
 }
 
 class AsyncEditLifecycle {
@@ -405,7 +440,9 @@ export class InspectorSections {
             sourcePath: rootTaskRef(task).filePath,
             isCurrent: () => el.isConnected && isCurrent(),
             onInsert: (links) => {
-              if (el.isConnected && isCurrent()) insertAtCaret(el, links);
+              if (!el.isConnected || !isCurrent()) return;
+              insertAtCaret(el, links);
+              if (el.hasClass('abyss-comment-edit-input')) growCommentEditor(el);
             },
           };
         },
@@ -543,7 +580,7 @@ export class InspectorSections {
     if (description.trim().length === 0) {
       view.empty();
       view.addClass('abyss-right-desc-empty');
-      view.setText('Add a description…');
+      view.setText(uiText('addADescription'));
       return;
     }
     view.removeClass('abyss-right-desc-empty');
@@ -568,7 +605,7 @@ export class InspectorSections {
   renderDescriptionSection(task: TaskLike): void {
     const descSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const descHeader = descSection.createDiv({ cls: 'abyss-right-section-header' });
-    descHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Description' });
+    descHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('description') });
     this.#renderDescriptionBlock(descSection, task);
   }
 
@@ -577,7 +614,7 @@ export class InspectorSections {
       cls: 'abyss-right-section abyss-subtask-section',
     });
     const subHeader = subSection.createDiv({ cls: 'abyss-right-section-header' });
-    subHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Sub-tasks' });
+    subHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('subTasks') });
     const totalSubs = task.subtasks.length;
     if (totalSubs > 0) {
       const doneSubs = task.subtasks.filter((s) => s.status === 'done').length;
@@ -598,7 +635,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const addSubRow = subSection.createDiv({ cls: 'abyss-subtask-add-row' });
     addSubRow.createSpan({ cls: 'abyss-subtask-add-icon', text: '+' });
-    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: 'Add sub-task' });
+    addSubRow.createSpan({ cls: 'abyss-subtask-add-label', text: uiText('addSubTask') });
     addSubRow.addEventListener('click', () => {
       const current = owner.current;
       if (current !== undefined && subSection.querySelector('.abyss-subtask-new-input') === null)
@@ -613,7 +650,7 @@ export class InspectorSections {
     const input = section.createEl('input', {
       cls: 'abyss-subtask-new-input',
       // Android's default Next action changes focus without sending the Enter that adds the draft.
-      attr: { type: 'text', placeholder: 'New sub-task…', enterkeyhint: 'enter' },
+      attr: { type: 'text', placeholder: uiText('newSubTask'), enterkeyhint: 'enter' },
     });
     if (height > 0) input.setCssStyles({ height: `${height}px` });
     const lifecycle = new AsyncEditLifecycle();
@@ -741,7 +778,7 @@ export class InspectorSections {
     const owner = this.#host.taskOwner(task);
     const commentSection = this.#host.root().createDiv({ cls: 'abyss-right-section' });
     const commentHeader = commentSection.createDiv({ cls: 'abyss-right-section-header' });
-    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: 'Comments' });
+    commentHeader.createSpan({ cls: 'abyss-right-section-label', text: uiText('comments') });
     const commentCount = task.comments.length;
     if (commentCount > 0) {
       commentHeader.createSpan({
@@ -757,7 +794,7 @@ export class InspectorSections {
     }
     const commentInput = commentSection.createEl('textarea', {
       cls: 'abyss-comment-input',
-      attr: { placeholder: 'Write a comment…', rows: '2' },
+      attr: { placeholder: uiText('writeAComment'), rows: '2' },
     });
     this.#enableWikiLinks(commentInput, task);
     this.#host.component().register(
@@ -862,20 +899,13 @@ export class InspectorSections {
     // Opening preserves the rendered slot; typing can grow it for the complete source.
     const startHeight = renderedHeight(view);
     view.hide();
-    const ta = header.createEl('textarea', { cls: 'abyss-right-title abyss-right-title-edit' });
+    const ta = inspectorTitleEditor(header, startHeight);
     // Keep the textarea in the title's slot so the ⋯/× action buttons stay on the right.
     view.insertAdjacentElement('afterend', ta);
     ta.value = task.markdownTitle;
-    ta.setCssStyles({ height: `${startHeight}px` });
     const editorOwner = this.#editorOwner(ta, undefined, advanceTarget);
     this.#enablePaste(ta, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(ta, task, editorOwner);
-    // Auto-grow to content, but never below the initial title height.
-    const grow = (): void => {
-      ta.style.removeProperty('height');
-      ta.setCssStyles({ height: `${Math.max(ta.scrollHeight, startHeight)}px` });
-    };
-    ta.addEventListener('input', grow);
     ta.ownerDocument.defaultView?.setTimeout(() => {
       ta.focus();
     }, 0);
@@ -1061,7 +1091,7 @@ export class InspectorSections {
     renderRowRemove(
       titleRow,
       'abyss-subtask-remove',
-      { label: 'Delete sub-task', failure: 'Could not delete sub-task' },
+      { label: uiText('deleteSubTask'), failure: uiText('couldNotDeleteSubTask') },
       async () => {
         const current = owner.current;
         if (current !== undefined) await this.#commands.deleteTask(current);
@@ -1188,9 +1218,12 @@ export class InspectorSections {
           showText();
         });
       }
-      disclosure.setText(entry.expanded ? 'Show less' : 'Show more');
+      disclosure.setText(entry.expanded ? uiText('showLess') : uiText('showMore'));
       disclosure.setAttribute('aria-expanded', String(entry.expanded));
-      disclosure.setAttribute('aria-label', entry.expanded ? 'Collapse comment' : 'Expand comment');
+      disclosure.setAttribute(
+        'aria-label',
+        entry.expanded ? uiText('collapseComment') : uiText('expandComment'),
+      );
       if (disclosure.parentElement !== entry.row) entry.row.appendChild(disclosure);
     } else entry.disclosure?.remove();
   }
@@ -1211,9 +1244,8 @@ export class InspectorSections {
       currentTask = next;
       currentComment = comment;
     };
-    const textarea = replaceCommentText(row);
+    const textarea = replaceCommentText(row, entry.comment.text);
     const lifecycle = new AsyncEditLifecycle();
-    textarea.value = entry.comment.text;
     const editorOwner = this.#editorOwner(
       textarea,
       this.#commentRows.find((entry) => entry.row === row)?.component,
@@ -1223,6 +1255,7 @@ export class InspectorSections {
       lifecycle.close();
       row.removeClass('is-editing');
     });
+    fitCommentEditor(textarea, editorOwner);
     this.#enablePaste(textarea, task, () => () => !lifecycle.isClosed(), editorOwner);
     this.#enableWikiLinks(textarea, task, editorOwner);
     const isCurrent = (): boolean => !lifecycle.isClosed() && textarea.isConnected;

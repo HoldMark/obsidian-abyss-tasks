@@ -1,6 +1,26 @@
+const { chronoLocales } = require('./src/tasks/infrastructure/input/languageRegistry.ts');
+
+if (!chronoLocales.every((locale) => /^[a-z]{2,3}(?:\/[a-z]{2,8})?$/u.test(locale))) {
+  throw new Error('Invalid Chrono locale path');
+}
+const chronoPaths = `(?:${chronoLocales.join('|')})`;
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
+    {
+      name: 'independent-api-clients',
+      comment: 'MCP and Command mode share v1 client operations through apiClient.',
+      severity: 'error',
+      from: { path: '^src/(?:mcp|apiClient)/' },
+      to: { path: '^src/ai/' },
+    },
+    {
+      name: 'mcp-owns-transport',
+      severity: 'error',
+      from: { path: '^src/(?:ai|apiClient)/' },
+      to: { path: '^src/mcp/' },
+    },
     {
       name: 'public-task-api-depends-inward',
       comment: 'The public facade acquires task capabilities only through the public inward entry.',
@@ -89,7 +109,7 @@ module.exports = {
       from: {
         path: '^src/tasks/infrastructure/',
         pathNot:
-          '^src/tasks/infrastructure/(?:search/(?:MiniSearchTaskEngine|BrowserTaskSearchBackend)|input/ChronoTaskInputRecognizer)[.]ts$',
+          '^src/tasks/infrastructure/(?:search/(?:MiniSearchTaskEngine|BrowserTaskSearchBackend)|input/languageRegistry)[.]ts$',
       },
       to: {
         pathNot: [
@@ -102,16 +122,28 @@ module.exports = {
     },
     {
       name: 'task-input-recognizer-depends-inward',
-      comment:
-        'The concrete input adapter may import only inward task contracts and the two pinned Chrono locales.',
+      comment: 'The date recognizer may use only inward task contracts and the offline registry.',
       severity: 'error',
       from: { path: '^src/tasks/infrastructure/input/ChronoTaskInputRecognizer[.]ts$' },
       to: {
         pathNot: [
           '^src/tasks/(?:application|domain)/',
-          '^chrono-node/(?:en|ru)$',
-          '^node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru)/index[.]js$',
-          '^node_modules/[.]pnpm/chrono-node@2[.]10[.]3/node_modules/chrono-node/dist/(?:esm|cjs)/locales/(?:en|ru)/index[.]js$',
+          '^src/tasks/infrastructure/input/languageRegistry[.]ts$',
+        ],
+      },
+    },
+    {
+      name: 'language-registry-depends-inward',
+      comment: 'The input registry binds only offline grammars and registered Chrono locales.',
+      severity: 'error',
+      from: { path: '^src/tasks/infrastructure/input/languageRegistry[.]ts$' },
+      to: {
+        pathNot: [
+          '^src/tasks/(?:application|domain)/',
+          '^src/tasks/infrastructure/input/recurrence/',
+          `^chrono-node/${chronoPaths}$`,
+          `^node_modules/chrono-node/dist/(?:esm|cjs)/locales/${chronoPaths}/index[.]js$`,
+          `^node_modules/[.]pnpm/chrono-node@2[.]10[.]3/node_modules/chrono-node/dist/(?:esm|cjs)/locales/${chronoPaths}/index[.]js$`,
         ],
       },
     },
@@ -121,7 +153,7 @@ module.exports = {
       severity: 'error',
       from: {
         path: '^src/',
-        pathNot: '^src/tasks/infrastructure/input/ChronoTaskInputRecognizer[.]ts$',
+        pathNot: '^src/tasks/infrastructure/input/languageRegistry[.]ts$',
       },
       to: {
         path: [

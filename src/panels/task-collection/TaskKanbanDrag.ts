@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import type { AppState, TaskNodeDragPayload } from '../../app/AppState';
+import { uiText } from '../../languages/messages';
 import type { TaskStatusDef } from '../../settings/types';
 import type { TaskNodeSnapshot } from '../../tasks';
 import { isRealmHTMLElement } from '../../ui/domRealm';
@@ -11,7 +12,7 @@ interface Options {
   readonly host: HTMLElement;
   readonly state: AppState;
   statuses(): readonly TaskStatusDef[];
-  capture?(task: TaskNodeSnapshot): CapturedDrop | undefined;
+  capture?(rowKey: string): CapturedDrop | undefined;
   drop(task: TaskNodeSnapshot, status: TaskStatusDef, accept: () => boolean): Promise<void>;
 }
 /** Whole-column status destination. AppState remains the only native task payload authority. */
@@ -31,7 +32,10 @@ export class TaskKanbanDrag {
       this.#clearPreview();
       if (payload !== null) this.#commit = undefined;
       this.#payload = payload;
-      this.#captured = payload === null ? undefined : options.capture?.(payload.task);
+      this.#captured =
+        payload?.source === 'center-card' && payload.rowKey !== undefined
+          ? options.capture?.(payload.rowKey)
+          : undefined;
       this.#statuses = options.statuses().map((status) => ({ ...status }));
       this.#accepted = false;
     });
@@ -122,7 +126,7 @@ export class TaskKanbanDrag {
     this.#accepted = true;
     runAsyncAction(
       this.#submit(payload, target.status, this.#captured),
-      'Could not move task to status column',
+      uiText('couldNotMoveTaskToStatusColumn'),
     );
   };
   async #submit(
@@ -147,7 +151,7 @@ export class TaskKanbanDrag {
       else if (payload.task.node.statusSymbol !== status.symbol)
         await this.options.drop(payload.task, status, accept);
     } catch (error) {
-      new Notice('Could not change task status. Try again.');
+      new Notice(uiText('couldNotChangeTaskStatusTryAgain'));
       throw error;
     } finally {
       if (this.#commit === token) this.#commit = undefined;

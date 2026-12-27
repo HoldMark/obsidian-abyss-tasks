@@ -6,7 +6,6 @@ import { sameTag } from '../../markdown/tagSyntax';
 import type { AcceptedNoteSource } from '../../notes/NoteSourceApi';
 import type {
   CalendarProjectionSources,
-  CalendarTaskSource,
   TaskDependencyQueryApi,
   TaskIndexEvent,
   TaskQuery,
@@ -37,7 +36,12 @@ import type {
   TaskStatisticsSourceIssue,
 } from '../application/TaskStatisticsSource';
 import type { TaskStatusReadBasisApi } from '../application/TaskStatusMutationApi';
-import { cloneTaskSnapshot, taskSnapshotWithStatuses } from '../domain/cloneTaskSnapshot';
+import {
+  cloneNodeRef,
+  cloneTaskSnapshot,
+  currentTaskStatus,
+  taskSnapshotWithStatuses,
+} from '../domain/cloneTaskSnapshot';
 import type { TaskResolutionCandidate } from '../domain/commands';
 import type { StatusCatalog } from '../domain/StatusCatalog';
 import {
@@ -48,6 +52,7 @@ import {
   type TaskDependencyProjection,
   type TaskNodeSnapshot,
 } from '../domain/taskDependencies';
+import { mayContainTaskLine } from '../domain/taskLineSourceModel';
 import type { TaskOccurrenceAddress, TaskOccurrenceWitness } from '../domain/taskOccurrence';
 import { reconcileOccurrenceWitnesses } from '../domain/taskOccurrence';
 import {
@@ -81,13 +86,14 @@ import type { OffsetAt } from '../domain/timeEntry';
 import type { TrackedEntry, TrackedTotal } from '../domain/timeTracking';
 import {
   sameTaskNodeRef,
+  stableTaskOrder,
   type LocalDate,
   type SubtaskSnapshot,
   type TaskNodeRef,
   type TaskRef,
   type TaskSnapshot,
 } from '../domain/types';
-import { TaskBlockEditor, type TaskRootBlock } from './markdown/TaskBlockEditor';
+import { scanTaskSource, TaskBlockEditor, type TaskRootBlock } from './markdown/TaskBlockEditor';
 import { parseMarkdownFrontmatter } from './markdown/taskBlockSyntax';
 import { TaskLocator } from './markdown/TaskLocator';
 import { TaskMarkdownCodec } from './markdown/TaskMarkdownCodec';
@@ -96,9 +102,9 @@ import {
   projectTaskSnapshotSteps,
   type TaskSnapshotProjection,
 } from './markdown/TaskSnapshotProjector';
-import { fallbackListItems, hasTaskAncestor } from './markdown/taskSourceListItems';
+import { hasTaskAncestor } from './markdown/taskSourceListItems';
 import { taskSearchDocument } from './search/taskSearchDocuments';
-import { calendarDatesForPlanning, calendarRangeForPlanning, TaskDateIndex } from './TaskDateIndex';
+import { TaskCalendarIndex } from './TaskCalendarIndex';
 import { taskIntegrationProjection } from './taskIntegrationProjection';
 import { TaskIntegrationReadState } from './TaskIntegrationReadState';
 import { editedOccurrenceWitnesses } from './taskOccurrenceEdits';
@@ -137,11 +143,16 @@ export interface TaskIndexOptions {
   readonly timeZoneOffsetAt?: OffsetAt;
 }
 
+interface PreparedTaskSource {
+  readonly cache: CachedMetadata;
+  readonly rootBlocks: (() => readonly TaskRootBlock[]) | undefined;
+}
+
 interface PreparedObservation {
+  readonly cache: CachedMetadata;
   readonly structureVerified?: boolean;
   readonly projectVerified: boolean;
   readonly stamp: NoteFileStamp | undefined;
-  readonly cache: CachedMetadata;
   readonly metadata: TaskSourceMetadata;
   readonly validFrontmatter: boolean;
 }
@@ -247,105 +258,6 @@ function cloneCandidate(task: TaskSnapshot): TaskResolutionCandidate {
   };
 }
 
-function stableTaskOrder(left: TaskSnapshot, right: TaskSnapshot): number {
-  const pathOrder = left.source.filePath.localeCompare(right.source.filePath);
-  return pathOrder !== 0 ? pathOrder : left.source.line - right.source.line;
-}
-
-function targetPath(target: TaskNodeRef): readonly number[] {
-  const path: number[] = [];
-  let current = target;
-  while (current.type === 'subtask') {
-    path.push(current.ref.relativeLine);
-    current = current.ref.parent;
-  }
-  path.reverse();
-  return path;
-}
-
-function stableCalendarSourceOrder(left: CalendarTaskSource, right: CalendarTaskSource): number {
-  const rootOrder = stableTaskOrder(left.root, right.root);
-  if (rootOrder !== 0) return rootOrder;
-  const leftPath = targetPath(left.target);
-  const rightPath = targetPath(right.target);
-  const shared = Math.min(leftPath.length, rightPath.length);
-  for (let index = 0; index < shared; index++) {
-    const leftPart = leftPath[index];
-    const rightPart = rightPath[index];
-    if (leftPart === undefined || rightPart === undefined) continue;
-    const order = leftPart - rightPart;
-    if (order !== 0) return order;
-  }
-  return leftPath.length - rightPath.length;
-}
-
-function calendarSources(tasks: readonly TaskSnapshot[]): readonly CalendarTaskSource[] {
-  const sources: CalendarTaskSource[] = [];
-  const visit = (root: TaskSnapshot, subtasks: readonly SubtaskSnapshot[]): void => {
-    for (const node of subtasks) {
-      const target: TaskNodeRef = { type: 'subtask', ref: node.ref };
-      sources.push({ root, target, node });
-      visit(root, node.subtasks);
-    }
-  };
-  for (const root of tasks) {
-    sources.push({ root, target: { type: 'task', ref: root.ref }, node: root });
-    visit(root, root.subtasks);
-  }
-  return sources;
-}
-
-interface ClonedCalendarRoot {
-  readonly root: TaskSnapshot;
-  readonly nodes: ReadonlyMap<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>;
-}
-
-function cloneCalendarRoot(original: TaskSnapshot): ClonedCalendarRoot {
-  const root = cloneTaskSnapshot(original);
-  const nodes = new Map<TaskSnapshot | SubtaskSnapshot, TaskSnapshot | SubtaskSnapshot>([
-    [original, root],
-  ]);
-  const pending: Array<{
-    readonly originals: readonly SubtaskSnapshot[];
-    readonly clones: readonly SubtaskSnapshot[];
-  }> = [{ originals: original.subtasks, clones: root.subtasks }];
-  while (pending.length > 0) {
-    const pair = pending.pop();
-    if (pair === undefined) break;
-    if (pair.originals.length !== pair.clones.length) {
-      throw new Error('calendar-source-clone-shape-mismatch');
-    }
-    for (let index = 0; index < pair.originals.length; index++) {
-      const sourceNode = pair.originals[index];
-      const clonedNode = pair.clones[index];
-      if (sourceNode === undefined || clonedNode === undefined) {
-        throw new Error('calendar-source-clone-shape-mismatch');
-      }
-      nodes.set(sourceNode, clonedNode);
-      pending.push({ originals: sourceNode.subtasks, clones: clonedNode.subtasks });
-    }
-  }
-  return { root, nodes };
-}
-
-function cloneCalendarTaskSource(
-  source: CalendarTaskSource,
-  roots: Map<TaskSnapshot, ClonedCalendarRoot>,
-): CalendarTaskSource {
-  let graph = roots.get(source.root);
-  if (graph === undefined) {
-    graph = cloneCalendarRoot(source.root);
-    roots.set(source.root, graph);
-  }
-  const node = graph.nodes.get(source.node);
-  if (node === undefined) throw new Error('calendar-source-node-missing');
-  const target: TaskNodeRef =
-    source.target.type === 'task'
-      ? { type: 'task', ref: graph.root.ref }
-      : { type: 'subtask', ref: (node as SubtaskSnapshot).ref };
-  return { root: graph.root, target, node };
-}
-
 function immutableEvent(event: TaskIndexEvent): TaskIndexEvent {
   if (event.type === 'changed') {
     return Object.freeze({ type: 'changed', files: Object.freeze([...event.files]) });
@@ -366,17 +278,42 @@ function deliverIsolated<T>(
   }
 }
 
-function cacheWithContentFallback(
+/** API cursors use string order, even when startup reads finish out of order. */
+function insertIntegrationPath(paths: string[], path: string): void {
+  const last = paths[paths.length - 1];
+  if (last === undefined || last < path) {
+    paths.push(path);
+    return;
+  }
+  let low = 0;
+  let high = paths.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = paths[middle];
+    if (candidate !== undefined && candidate < path) low = middle + 1;
+    else high = middle;
+  }
+  paths.splice(low, 0, path);
+}
+
+function prepareTaskSource(
   data: string,
   cache: CachedMetadata | null | undefined,
-): CachedMetadata {
-  const fallbackItems = fallbackListItems(data);
+): PreparedTaskSource {
+  const frontmatter = cache?.frontmatter ?? frontmatterFromContent(data);
+  const metadata = { ...cache, ...(frontmatter !== undefined && { frontmatter }) };
+  // Preserve ordinary note structure. Only the source can rule out a task.
+  if (!mayContainTaskLine(data)) return { cache: metadata, rootBlocks: undefined };
+
+  const { listItems: fallbackItems, rootBlocks } = scanTaskSource(data);
   const cachedByLine = metadataItemsByLine(cache?.listItems ?? []);
-  const listItems = fallbackItems.map((item) => ({
+  metadata.listItems = fallbackItems.map((item) => ({
     ...cachedByLine.get(item.position.start.line),
     ...item,
+    // A plain list item omits this field. A stale checkbox would hide its children.
+    task: item.task,
   }));
-  return { ...(cache ?? {}), listItems };
+  return { cache: metadata, rootBlocks };
 }
 
 function frontmatterFromContent(data: string): Record<string, unknown> | undefined {
@@ -629,7 +566,6 @@ function relocateSubtask(task: SubtaskSnapshot, parent: TaskNodeRef): SubtaskSna
 function relocateSnapshot(task: TaskSnapshot, filePath: string): TaskSnapshot {
   const ref = { ...task.ref, filePath };
   const node: TaskNodeRef = { type: 'task', ref };
-  const { linkCount, noteColor, noteTextColor, noteIcon } = task.presentation;
   return {
     ...task,
     ref,
@@ -639,12 +575,7 @@ function relocateSnapshot(task: TaskSnapshot, filePath: string): TaskSnapshot {
       ...comment,
       ref: { ...comment.ref, parent: node },
     })),
-    presentation: {
-      linkCount,
-      ...(Boolean(noteColor) && { noteColor }),
-      ...(Boolean(noteTextColor) && { noteTextColor }),
-      ...(Boolean(noteIcon) && { noteIcon }),
-    },
+    presentation: { ...task.presentation },
   };
 }
 
@@ -682,7 +613,7 @@ function filterTasksByStatus(
   statusForSymbol?: (symbol: string) => TaskSnapshot['status'],
 ): readonly TaskSnapshot[] {
   return statuses !== undefined && statuses.length > 0
-    ? tasks.filter((task) => statuses.includes(statusForSymbol?.(task.statusSymbol) ?? task.status))
+    ? tasks.filter((task) => statuses.includes(currentTaskStatus(task, statusForSymbol)))
     : tasks;
 }
 
@@ -905,15 +836,6 @@ function reconciliationSource(
   return observation === undefined ? undefined : { file: observation.file, content };
 }
 
-function activeRecurringSources(
-  sources: readonly CalendarTaskSource[],
-): readonly CalendarTaskSource[] {
-  return sources.filter(
-    ({ node }) =>
-      node.recurrence !== undefined && (node.status === 'open' || node.status === 'in-progress'),
-  );
-}
-
 type DependencyAssembly = Generator<void | 'boundary', TaskDependencyGraph | undefined>;
 function drainDependencyAssembly(iterator: DependencyAssembly): TaskDependencyGraph {
   let step = iterator.next();
@@ -987,14 +909,7 @@ export class TaskIndex
   private readonly taskMap_abyssPrivate = new Map<string, readonly TaskSnapshot[]>();
   private readonly currentRootLookups_abyssPrivate = new Map<string, CurrentRootLookup>();
   private readonly timeEntryIndex_abyssPrivate = new TimeEntryIndex();
-  private readonly calendarDateIndex_abyssPrivate = new TaskDateIndex<CalendarTaskSource>(
-    (source) => calendarDatesForPlanning(source.node.planning),
-    (source) => calendarRangeForPlanning(source.node.planning),
-  );
-  private readonly recurringSourcesByFile_abyssPrivate = new Map<
-    string,
-    readonly CalendarTaskSource[]
-  >();
+  private readonly calendar_abyssPrivate = new TaskCalendarIndex();
   private readonly fileGenerations_abyssPrivate = new Map<string, number>();
   private readonly committedContents_abyssPrivate = new Map<string, string>();
   private readonly reconciliationTransitions_abyssPrivate = new Map<
@@ -1067,21 +982,10 @@ export class TaskIndex
         },
       ) !== true,
     catalog: () => this.statusCatalog_abyssPrivate,
-    status: (value) => {
-      const markdown =
-        value.target.type === 'task'
-          ? value.root.source.originalMarkdown
-          : (value.target.ref.originalBlock.split(/\r?\n/u)[0] ?? '');
-      const parsed = this.integrationCodec_abyssPrivate.parseLine(markdown, {
-        filePath: value.root.source.filePath,
-        line: 0,
-      });
-      return parsed?.planning.cancelled !== undefined && parsed.planning.cancelled.length > 0
-        ? 'cancelled'
-        : this.statusCatalog_abyssPrivate.statusForSymbol(value.node.statusSymbol);
-    },
+    status: (value) => currentTaskStatus(value.node, this.statusForSymbol_abyssPrivate),
   });
-  private integrationCodec_abyssPrivate: TaskMarkdownCodec;
+  private readonly statusForSymbol_abyssPrivate = (symbol: string): TaskSnapshot['status'] =>
+    this.statusCatalog_abyssPrivate.statusForSymbol(symbol);
   private integrationStatusKey_abyssPrivate: string | undefined;
 
   constructor(
@@ -1089,7 +993,6 @@ export class TaskIndex
     private readonly options_abyssPrivate: TaskIndexOptions,
   ) {
     this.statusCatalog_abyssPrivate = options_abyssPrivate.statusCatalog;
-    this.integrationCodec_abyssPrivate = new TaskMarkdownCodec(this.statusCatalog_abyssPrivate);
     this.locator_abyssPrivate = new TaskLocator(options_abyssPrivate.refAuthority);
     this.excludeSource_abyssPrivate = options_abyssPrivate.excludeSource;
     this.excludePath_abyssPrivate = options_abyssPrivate.excludePath;
@@ -1533,7 +1436,6 @@ export class TaskIndex
     const changed = key !== this.integrationStatusKey_abyssPrivate;
     this.integrationStatusKey_abyssPrivate = key;
     this.statusCatalog_abyssPrivate = statusCatalog;
-    this.integrationCodec_abyssPrivate = new TaskMarkdownCodec(statusCatalog);
     if (changed) this.integrationReadState_abyssPrivate.advanceSemantics();
     this.invalidateDependencies_abyssPrivate();
     this.publishSearch_abyssPrivate({
@@ -2020,9 +1922,7 @@ export class TaskIndex
       if (canonical === undefined) throw new TaskSearchError('stale', 'Task changed');
       let detached = roots.get(hit.address.rootId);
       if (detached === undefined) {
-        detached = taskSnapshotWithStatuses(canonical, (symbol) =>
-          this.statusCatalog_abyssPrivate.statusForSymbol(symbol),
-        );
+        detached = taskSnapshotWithStatuses(canonical, this.statusForSymbol_abyssPrivate);
         roots.set(hit.address.rootId, detached);
       }
       output.push({
@@ -2076,6 +1976,20 @@ export class TaskIndex
     }
   }
 
+  private organizationRecord_abyssPrivate(
+    task: TaskNodeSnapshot,
+    address: TaskSearchAddress,
+    includeBlocking = false,
+  ): TaskOrganizationRecord {
+    const record = taskOrganizationRecord(
+      task,
+      { ...address, childLines: task.path.map((child) => child.ref.relativeLine) },
+      currentTaskStatus(task.node, this.statusForSymbol_abyssPrivate),
+    );
+    if (!includeBlocking || task.node.dependsOn.length === 0) return record;
+    return { ...record, blocked: this.dependencySummary(task.target).activeBlockedByCount > 0 };
+  }
+
   async *organization(
     request: TaskOrganizationRequest,
     signal: AbortSignal,
@@ -2083,19 +1997,17 @@ export class TaskIndex
     await this.awaitSearchReady_abyssPrivate(signal);
     const generation = request.expectedGeneration;
     this.checkSearchGeneration_abyssPrivate(generation, signal);
+    if (request.includeBlocking === true) {
+      await this.prepareDependencies(generation, signal);
+      this.checkSearchGeneration_abyssPrivate(generation, signal);
+    }
     let items: TaskOrganizationRecord[] = [];
     let needsFinalBatch = true;
     for (const { address, root } of this.organizationRoots_abyssPrivate(request)) {
       const nodes = request.scope === 'nodes' ? taskTreeNodes(root) : [rootTaskNodeSnapshot(root)];
       for (const task of nodes) {
         this.checkSearchGeneration_abyssPrivate(generation, signal);
-        items.push(
-          taskOrganizationRecord(
-            task,
-            { ...address, childLines: task.path.map((child) => child.ref.relativeLine) },
-            this.statusCatalog_abyssPrivate.statusForSymbol(task.node.statusSymbol),
-          ),
-        );
+        items.push(this.organizationRecord_abyssPrivate(task, address, request.includeBlocking));
         needsFinalBatch = true;
         if (items.length < 200) continue;
         this.checkSearchGeneration_abyssPrivate(generation, signal);
@@ -2301,6 +2213,18 @@ export class TaskIndex
     return error;
   }
 
+  dependencyLinks(target: TaskNodeRef): ReturnType<TaskDependencyQueryApi['dependencyLinks']> {
+    const { blockedBy, blocks, activeBlockedByCount } =
+      this.currentDependencyGraph_abyssPrivate().dependencies(target);
+    return freezeDetached({
+      blockedBy: blockedBy.map((entry) =>
+        entry.type === 'resolved' ? cloneNodeRef(entry.task.target) : undefined,
+      ),
+      blocksCount: blocks.length,
+      activeBlockedByCount,
+    });
+  }
+
   dependencySummary(target: TaskNodeRef): TaskDependencySummary {
     const { activeBlockedByCount, activeBlocksCount } =
       this.currentDependencyGraph_abyssPrivate().dependencies(target);
@@ -2314,14 +2238,12 @@ export class TaskIndex
   }
 
   listNodes(query?: TaskQuery): readonly TaskNodeSnapshot[] {
-    const statusForSymbol = (symbol: string): TaskSnapshot['status'] =>
-      this.statusCatalog_abyssPrivate.statusForSymbol(symbol);
     const roots = filterQueryTasks(
       initialQueryTasks(this.taskMap_abyssPrivate, query),
       query,
-      statusForSymbol,
+      this.statusForSymbol_abyssPrivate,
     );
-    return enumerateTaskNodes(roots, statusForSymbol);
+    return enumerateTaskNodes(roots, this.statusForSymbol_abyssPrivate);
   }
 
   dependencies(target: TaskNodeRef): TaskDependencyProjection {
@@ -2330,9 +2252,7 @@ export class TaskIndex
     const detach = (task: TaskNodeSnapshot): TaskNodeSnapshot => {
       let root = roots.get(task.root);
       if (root === undefined) {
-        root = taskSnapshotWithStatuses(task.root, (symbol) =>
-          this.statusCatalog_abyssPrivate.statusForSymbol(symbol),
-        );
+        root = taskSnapshotWithStatuses(task.root, this.statusForSymbol_abyssPrivate);
         roots.set(task.root, root);
       }
       return nodeAtSearchAddress(root, {
@@ -2458,20 +2378,7 @@ export class TaskIndex
   }
 
   forCalendarProjection(dates: readonly LocalDate[]): CalendarProjectionSources {
-    const seen = new Set<CalendarTaskSource>();
-    for (const date of dates) {
-      for (const source of this.calendarDateIndex_abyssPrivate.get(date)) seen.add(source);
-    }
-    const clonedRoots = new Map<TaskSnapshot, ClonedCalendarRoot>();
-    const cloneSource = (source: CalendarTaskSource): CalendarTaskSource =>
-      cloneCalendarTaskSource(source, clonedRoots);
-    return {
-      materialized: [...seen].sort(stableCalendarSourceOrder).map(cloneSource),
-      recurringSources: [...this.recurringSourcesByFile_abyssPrivate.values()]
-        .flat()
-        .sort(stableCalendarSourceOrder)
-        .map(cloneSource),
-    };
+    return this.calendar_abyssPrivate.project(dates);
   }
 
   resolve(ref: TaskRef): TaskResolution {
@@ -2562,9 +2469,8 @@ export class TaskIndex
     this.committedContents_abyssPrivate.clear();
     this.reconciliationTransitions_abyssPrivate.clear();
     this.options_abyssPrivate.refAuthority?.clear();
-    this.calendarDateIndex_abyssPrivate.clear();
+    this.calendar_abyssPrivate.clear();
     this.timeEntryIndex_abyssPrivate.clear();
-    this.recurringSourcesByFile_abyssPrivate.clear();
   }
 
   private disposeReadPreparation_abyssPrivate(): void {
@@ -2733,6 +2639,7 @@ export class TaskIndex
           filePath: observation.path,
           content,
           cache: prepared.cache,
+          rootBlocks: prepared.rootBlocks,
           allocateSuccessor: true,
           observedFile,
           captureAuthorityTransitions: (value) => {
@@ -2802,30 +2709,16 @@ export class TaskIndex
       console.error('[abyss-tasks] statistics source acquisition failed', { path, reason, error });
   }
 
-  private cacheWithFrontmatter_abyssPrivate(
-    content: string,
-    cache: CachedMetadata | null | undefined,
-    authoredFrontmatter: Record<string, unknown> | undefined,
-  ): CachedMetadata {
-    const selected = cacheWithContentFallback(content, cache);
-    const frontmatter = selected.frontmatter ?? authoredFrontmatter;
-    return frontmatter === undefined ? selected : { ...selected, frontmatter };
-  }
-
   private prepareObservation_abyssPrivate(
     filePath: string,
     content: string,
     cache: CachedMetadata | null | undefined,
     proof: Pick<PreparedObservation, 'stamp' | 'projectVerified' | 'structureVerified'>,
-  ): PreparedObservation {
+  ): PreparedObservation & PreparedTaskSource {
     const source = inspectTaskSourceMetadata(filePath, content);
     return {
       ...proof,
-      cache: this.cacheWithFrontmatter_abyssPrivate(
-        content,
-        cache,
-        frontmatterFromContent(content),
-      ),
+      ...prepareTaskSource(content, cache),
       ...source,
     };
   }
@@ -2868,7 +2761,7 @@ export class TaskIndex
     accepted: AcceptedStatisticsSource,
     current: () => boolean,
   ): readonly TaskSnapshot[] | Promise<readonly TaskSnapshot[]> {
-    if (kind === 'live') return accepted.tasks;
+    if (kind === 'live' || !mayContainTaskLine(accepted.content)) return accepted.tasks;
     return this.parseStatisticsArchive_abyssPrivate(path, accepted, current);
   }
 
@@ -2920,13 +2813,7 @@ export class TaskIndex
     const prior = this.acceptedStatisticsSources_abyssPrivate.get(path);
     const currentFile = this.app_abyssPrivate.vault.getAbstractFileByPath(path);
     const fileIdentity = currentFile instanceof TFile ? currentFile : undefined;
-    if (prior === undefined) {
-      this.integrationPaths_abyssPrivate.push(path);
-      this.integrationPaths_abyssPrivate.sort((left, right) => {
-        if (left === right) return 0;
-        return left < right ? -1 : 1;
-      });
-    }
+    if (prior === undefined) insertIntegrationPath(this.integrationPaths_abyssPrivate, path);
     const changed =
       prior?.content !== content ||
       prior.frontmatterSignature !== frontmatterSignature ||
@@ -2955,12 +2842,19 @@ export class TaskIndex
     this.statistics_abyssPrivate.update(path);
   }
 
-  private parseFile_abyssPrivate(input: ParseFileInput): readonly TaskSnapshot[] {
+  private parseFile_abyssPrivate(
+    input: ParseFileInput & PreparedTaskSource,
+  ): readonly TaskSnapshot[] {
     const { cache } = input;
     const overrides =
       input.noAuthority === true ? [] : this.observeAuthorityTransition_abyssPrivate(input);
-    if (cache.listItems == null) return [];
-    const context = this.createParseContext_abyssPrivate(input, overrides);
+    if (input.rootBlocks === undefined || cache.listItems == null) return [];
+    const context = this.assembleParseContext_abyssPrivate(
+      input,
+      overrides,
+      new Map(input.rootBlocks().map((block) => [block.line, block] as const)),
+      metadataItemsByLine(cache.listItems),
+    );
     const snapshots: TaskSnapshot[] = [];
     for (const item of cache.listItems) {
       const snapshot = this.parseRootItem_abyssPrivate(item, context);
@@ -2981,23 +2875,6 @@ export class TaskIndex
       input.captureAuthorityTransitions?.(authorityObservation);
     }
     return overrides;
-  }
-
-  private createParseContext_abyssPrivate(
-    input: ParseFileInput,
-    overrides: readonly RootRevisionOverride[],
-  ): FileParseContext {
-    const blocks = new Map(
-      this.blockEditor_abyssPrivate
-        .rootBlocks(input.content)
-        .map((block) => [block.line, block] as const),
-    );
-    return this.assembleParseContext_abyssPrivate(
-      input,
-      overrides,
-      blocks,
-      metadataItemsByLine(input.cache.listItems ?? []),
-    );
   }
 
   private assembleParseContext_abyssPrivate(
@@ -3245,15 +3122,10 @@ export class TaskIndex
   }
 
   previewContent(filePath: string, content: string): readonly TaskSnapshot[] {
-    const cache = this.cacheWithFrontmatter_abyssPrivate(
-      content,
-      null,
-      frontmatterFromContent(content),
-    );
     return this.parseFile_abyssPrivate({
       filePath,
       content,
-      cache,
+      ...prepareTaskSource(content, null),
     });
   }
 
@@ -3292,6 +3164,7 @@ export class TaskIndex
             filePath,
             content,
             cache: observation.cache,
+            rootBlocks: observation.rootBlocks,
             allocateSuccessor: true,
             captureAuthorityTransitions: (value) => {
               authority = value;
@@ -3662,13 +3535,8 @@ export class TaskIndex
     else this.taskMap_abyssPrivate.delete(filePath);
     this.invalidateDependencies_abyssPrivate();
     this.updateSearchFile_abyssPrivate(filePath, tasks);
-    const sources = calendarSources(tasks);
-    this.calendarDateIndex_abyssPrivate.updateFile(filePath, sources);
+    this.calendar_abyssPrivate.updateFile(filePath, tasks);
     this.timeEntryIndex_abyssPrivate.updateFile(filePath, tasks);
-    const recurringSources = activeRecurringSources(sources);
-    if (recurringSources.length > 0)
-      this.recurringSourcesByFile_abyssPrivate.set(filePath, recurringSources);
-    else this.recurringSourcesByFile_abyssPrivate.delete(filePath);
   }
 
   private registerEvents_abyssPrivate(): void {
@@ -3827,6 +3695,7 @@ export class TaskIndex
           filePath: path,
           content: data,
           cache: prepared.cache,
+          rootBlocks: prepared.rootBlocks,
           allocateSuccessor: true,
           captureAuthorityTransitions: (value) => {
             authority = value;
@@ -4080,9 +3949,8 @@ export class TaskIndex
     this.invalidateDependencies_abyssPrivate();
     if (this.searchFiles_abyssPrivate.has(filePath))
       this.updateSearchFile_abyssPrivate(filePath, []);
-    this.calendarDateIndex_abyssPrivate.updateFile(filePath, []);
+    this.calendar_abyssPrivate.updateFile(filePath, []);
     this.timeEntryIndex_abyssPrivate.removeFile(filePath);
-    this.recurringSourcesByFile_abyssPrivate.delete(filePath);
     this.fileGenerations_abyssPrivate.delete(filePath);
     this.committedContents_abyssPrivate.delete(filePath);
     this.reconciliationTransitions_abyssPrivate.delete(filePath);

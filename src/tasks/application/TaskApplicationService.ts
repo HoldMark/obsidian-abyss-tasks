@@ -83,6 +83,7 @@ import type {
 } from './TaskCreatePreparationApi';
 import type { TaskCreatePreviewPort } from './TaskCreatePreviewPort';
 import { buildPreparedCreateTree } from './TaskCreateTreeBuilder';
+import type { TaskDependencyEdit, TaskDependencyEditResult } from './taskDependencyEdits';
 import {
   DependencyCompletionConflict,
   nextTaskDependencyId,
@@ -1083,6 +1084,14 @@ export class TaskApplicationService
         occurrences: lease.occurrences(),
       };
     }
+  }
+
+  canEditDependencies(change: TaskDependencyEdit): boolean {
+    return this.dependencies_abyssPrivate.canEdit(change);
+  }
+
+  editDependencies(change: TaskDependencyEdit): Promise<TaskDependencyEditResult> {
+    return this.dependencies_abyssPrivate.edit(change);
   }
 
   async execute(

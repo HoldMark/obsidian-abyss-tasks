@@ -10,13 +10,6 @@
 
   /* Space the host reserves under the panel for floating navigation; only the phone sets it. */
   --abyss-shell-bottom-inset: 0px;
-  --abyss-priority-a: var(--color-red);
-  --abyss-priority-b: var(--color-orange);
-  --abyss-priority-c: var(--color-yellow);
-  --abyss-priority-e: var(--color-blue);
-  --abyss-priority-f: var(--color-purple);
-  --abyss-date-overdue: var(--color-red);
-  --abyss-date-tomorrow: var(--color-orange);
   --abyss-calendar-item-font-size: 0.8em;
   --abyss-calendar-track-height: 1.65em;
   --abyss-calendar-item-radius: 6px;
@@ -64,6 +57,17 @@
      black/white so they don't look harsh next to the softer surrounding UI text. */
   --abyss-tag-text-light: #f5f5f5;
   --abyss-tag-text-dark: #161616;
+}
+
+.abyss-panel-view,
+.abyss-global-quick-capture {
+  --abyss-priority-a: var(--color-red);
+  --abyss-priority-b: var(--color-orange);
+  --abyss-priority-c: var(--color-yellow);
+  --abyss-priority-e: var(--color-blue);
+  --abyss-priority-f: var(--color-purple);
+  --abyss-date-overdue: var(--color-red);
+  --abyss-date-tomorrow: var(--color-orange);
 }
 
 .theme-dark .abyss-panel-view {
@@ -219,16 +223,28 @@
 }
 
 .abyss-quick-capture-host {
-  --abyss-quick-capture-edge: var(--size-4-4, 1rem);
-
   position: absolute;
   z-index: var(--layer-popover, 30);
   inset-block-start: calc(var(--abyss-shell-top-inset, 0px) + var(--size-4-3, 0.75rem));
-  inset-inline: var(--abyss-quick-capture-edge);
+  inset-inline: var(--size-4-4, 1rem);
   inline-size: auto;
   max-inline-size: 36rem;
   margin-inline: auto;
   pointer-events: none;
+}
+
+.abyss-global-quick-capture {
+  --abyss-shell-top-inset: max(env(safe-area-inset-top), var(--size-4-9));
+
+  position: fixed;
+  inset-inline: max(var(--size-4-4), env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+body.has-native-chrome .abyss-global-quick-capture {
+  --abyss-shell-top-inset: calc(
+    var(--safe-area-inset-top, env(safe-area-inset-top)) +
+      var(--view-header-height, var(--size-4-16))
+  );
 }
 
 .abyss-quick-capture-host:not(:empty) {
@@ -283,12 +299,8 @@
 }
 
 /* Layout mode modifiers — hide panels depending on active mode */
-.abyss-layout--rules .abyss-left,
-.abyss-layout--calendar .abyss-left,
-.abyss-layout--calendar .abyss-right,
-.abyss-layout--search .abyss-left,
-.abyss-layout--search .abyss-right,
-.abyss-layout--projects .abyss-left,
+:is(.abyss-layout--rules, .abyss-layout--projects) .abyss-left,
+:is(.abyss-layout--calendar, .abyss-layout--search) :is(.abyss-left, .abyss-right),
 .abyss-layout--projects:not(.abyss-layout--project-dashboard) .abyss-right {
   display: none;
 }
@@ -329,21 +341,37 @@
     box-shadow: none;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-header {
+  .abyss-task-header {
     flex-wrap: wrap;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-controls {
+  .abyss-task-header .abyss-center-controls {
     flex: 1 1 auto;
     flex-wrap: wrap;
     min-inline-size: 0;
     justify-content: flex-end;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-search {
+  .abyss-task-header .abyss-center-search {
     flex: 1 1 6rem;
     min-inline-size: 0;
     width: auto;
+  }
+
+  .abyss-task-collection-filters {
+    order: 2;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+  }
+
+  .abyss-task-collection-filters .abyss-filter-chip {
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+
+  .abyss-task-collection-filters .abyss-filter-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -416,7 +444,8 @@ button.abyss-compact-pane-button {
 }
 
 .abyss-layout--rules button.abyss-compact-pane-button--right.is-compact-available,
-.abyss-layout--tasks button.abyss-compact-pane-button.is-compact-available {
+:is(.abyss-layout--tasks, .abyss-layout--statistics, .abyss-layout--project-dashboard)
+  button.abyss-compact-pane-button.is-compact-available {
   display: inline-flex;
 }
 
@@ -430,6 +459,108 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--interactive-accent);
 }
 
+/* Shared controls, labels and rows */
+
+.abyss-chip-remove,
+.abyss-priority-option-flag,
+.abyss-status-popover-flag,
+.abyss-filter-chip-x,
+.abyss-view-state-btn,
+.abyss-left-add,
+.abyss-project-status-btn,
+.abyss-project-open-btn,
+.abyss-status-icon-locked-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.abyss-rail-btn,
+.abyss-task-delete-btn,
+.abyss-right-action-btn,
+.abyss-popover-clear-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.abyss-left-item-left,
+.abyss-shortcut-save-feedback,
+.abyss-center-header,
+.abyss-group-header,
+.abyss-add-task-trigger,
+.abyss-cal-nav,
+.abyss-right-section-header,
+.abyss-projects-toolbar,
+.abyss-project-table-footer,
+.abyss-project-creation-header,
+.abyss-project-column-add-row,
+.abyss-project-dashboard-metadata,
+.abyss-project-dashboard-header,
+.abyss-status-preview,
+.abyss-statistics-context-row,
+.abyss-statistics-evidence-header {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.abyss-left-label,
+.abyss-task-desc,
+.abyss-task-tag,
+.abyss-capture-destination,
+.abyss-status-popover-name,
+.abyss-pinned-tag,
+.abyss-project-table-column-label,
+.abyss-project-table-cell,
+.abyss-project-description-text,
+.abyss-projects-group-label,
+.abyss-project-table-drop-hint,
+.abyss-project-table-values[data-property-type='tags'] .abyss-project-table-tag-content,
+.abyss-project-table-value-text,
+.abyss-project-value-picker-action-label,
+.abyss-project-kanban-field-label,
+.abyss-project-timeline-field-label,
+.abyss-project-column-source,
+button.abyss-project-dashboard-title,
+.abyss-settings-card-title,
+.abyss-detached-draft-label,
+.abyss-tracked-day-name,
+.abyss-statistics .abyss-center-title,
+.abyss-command-note-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abyss-suggest-path,
+.abyss-rule-hint,
+.abyss-left-section-title,
+.abyss-progress-label,
+.abyss-project-progress-value,
+.abyss-project-table-value,
+.abyss-project-kanban-description,
+.abyss-project-timeline-axis,
+.abyss-project-value-left-panel-label,
+.abyss-project-column-source,
+.abyss-settings-card-badge,
+.abyss-status-type-group-label,
+.abyss-status-icon-empty,
+.abyss-detached-drafts-title,
+.abyss-detached-draft-label,
+.abyss-tracked-group-heading,
+.abyss-tracked-row-start,
+.abyss-tracked-row-parent,
+.abyss-calendar-weekday,
+.abyss-command-note-path {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
 .abyss-center {
   flex: 1;
   min-height: 0;
@@ -441,11 +572,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   background: var(--background-primary);
   overflow: hidden;
   position: relative;
-}
-
-.abyss-center:focus-visible {
-  outline: 1px solid var(--background-modifier-border-focus);
-  outline-offset: -1px;
 }
 
 /* Right panel */
@@ -975,23 +1101,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   flex-shrink: 0;
 }
 
-/* Scale the checkbox with the block's own font-size (0.8em) instead of the fixed 19px
-   used everywhere else (RightPanel/TaskCard's card-sized marker) — `font-size: 1em`
-   makes the marker inherit .abyss-tg-block-head's computed size, and its width/height
-   follow proportionally, mirroring the original ~19px-for-12px-font ratio. */
-.abyss-tg-block-head .abyss-status-marker {
-  font-size: 1em;
-  width: 1.6em;
-  height: 1.6em;
-  min-width: 1.6em;
-  flex: 0 0 1.6em;
-}
-
-.abyss-tg-block-head .abyss-status-marker svg {
-  width: 0.85em;
-  height: 0.85em;
-}
-
 .abyss-tg-block-title {
   font-weight: 600;
   line-height: 1.4;
@@ -1259,16 +1368,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   .abyss-mg-deadline-marker
 ):hover {
   box-shadow: inset 0 0 0 1px var(--background-modifier-hover);
-}
-
-.abyss-span-piece:focus-visible,
-.abyss-span-piece:focus-visible:hover {
-  box-shadow: inset 0 0 0 2px
-    color-mix(
-      in srgb,
-      var(--abyss-tag-color, var(--interactive-accent)) var(--abyss-event-focus-tag-strength),
-      var(--text-normal)
-    );
 }
 
 .abyss-tg-span-edge {
@@ -1545,11 +1644,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--abyss-priority-f);
 }
 
-/* Task 21: same checkbox-scaling override as .abyss-tg-block-head (Task 12), extended to
-   every other flex row that carries a status marker next to its title — without this,
-   the marker stays at .abyss-status-marker's own fixed 19px (sized for TaskCard's larger
-   text) and looks oversized against these items' much smaller 0.72–0.8em text. */
+/* Scale calendar checkboxes and icons with the font of their row. */
 :is(
+    .abyss-tg-block-head,
     .abyss-tg-body,
     .abyss-tg-deadline-marker,
     .abyss-mg-block-dot,
@@ -1580,6 +1677,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 :is(
+    .abyss-tg-block-head,
     .abyss-tg-body,
     .abyss-tg-deadline-marker,
     .abyss-mg-block-dot,
@@ -1606,6 +1704,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Keyboard focus and click selection both need a visibly stronger tag-aware inset than the
    resting terminal outline, without replacing the committed fill. */
+.abyss-span-piece:focus-visible,
+.abyss-span-piece:focus-visible:hover,
 .abyss-tg-block:focus-visible,
 .abyss-calendar-item.is-selected {
   box-shadow: inset 0 0 0 2px
@@ -1650,10 +1750,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-tg-quick-add-input,
 .abyss-tg-allday-quick-add-input {
   font-size: 0.8em;
-}
-
-.abyss-tg-allday-cell.is-drag-over {
-  background: var(--background-modifier-hover);
 }
 
 /* Click-to-create quick-add for the all-day/"no-time" row: fills the cell (inset matches the
@@ -1721,14 +1817,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   justify-content: center;
   font-size: 0.68em;
   color: var(--text-faint);
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
   cursor: pointer;
-}
-
-.abyss-mg-week-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
 }
 
 .abyss-mg-cell {
@@ -1777,16 +1866,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-mg-cell:is(:hover, :focus-within) .abyss-mg-add-btn,
 .abyss-mg-add-btn:focus-visible {
   opacity: 1;
-}
-
-.abyss-mg-add-btn:hover {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-.abyss-mg-add-btn:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
 }
 
 .abyss-mg-quick-add-input {
@@ -1914,14 +1993,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-rail-btn {
   width: 36px;
   height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 8px;
-  border: none;
-  background: transparent;
   color: var(--icon-color);
-  cursor: pointer;
   padding: 0;
   transition:
     background 0.1s,
@@ -1961,19 +2034,24 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 /* The gap keeps a name that fills the row off its count, as in the tag group header. */
-.abyss-left-item {
+
+.abyss-left-item,
+.abyss-tag-group-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--size-2-3);
-  padding: 5px var(--size-4-3) 5px var(--size-4-4);
   border-radius: 6px;
-  margin: 1px var(--size-2-3);
+  color: var(--nav-item-color);
   cursor: pointer;
+  font-size: var(--font-ui-small);
   transition: background 0.1s;
   user-select: none;
-  color: var(--nav-item-color);
-  font-size: var(--font-ui-small);
+}
+
+.abyss-left-item {
+  justify-content: space-between;
+  padding: 5px var(--size-4-3) 5px var(--size-4-4);
+  margin: 1px var(--size-2-3);
 }
 
 .abyss-left-item:hover {
@@ -1988,16 +2066,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-left-item-left {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
   min-width: 0;
-}
-
-.abyss-left-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .abyss-left-icon {
@@ -2029,16 +2098,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-tag-group-header {
-  display: flex;
-  align-items: center;
-  gap: var(--size-2-3);
   padding: 5px var(--size-4-3);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.1s;
-  user-select: none;
-  color: var(--nav-item-color);
-  font-size: var(--font-ui-small);
   font-weight: 500;
 }
 
@@ -2125,8 +2185,34 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   overflow-anchor: none;
 }
 
-.abyss-settings-tab .setting-item-control {
+.abyss-settings-tab .setting-item-control,
+.abyss-language-label {
   align-self: center;
+}
+
+.abyss-languages {
+  flex-wrap: wrap;
+  gap: var(--size-2-3);
+}
+
+.abyss-language-chip {
+  flex: 0 0 7em;
+  justify-content: center;
+  block-size: max(var(--size-4-6), 2em);
+  padding: 0;
+  font-size: var(--font-ui-smaller);
+  background: var(--background-modifier-hover);
+  border: 0;
+}
+
+.abyss-language-chip > span:not(:only-child) {
+  padding-inline-start: var(--size-4-1);
+}
+
+.abyss-language-chip .extra-setting-button {
+  --icon-size: 1em;
+
+  padding: var(--size-2-3);
 }
 
 .abyss-settings-tab .setting-item-control > select:not([aria-hidden='true']) {
@@ -2137,6 +2223,16 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 .abyss-settings-tab .abyss-provider-picker select:not([aria-hidden='true']) {
   inline-size: 12rem;
+}
+
+.abyss-mcp-settings {
+  margin-block-start: var(--size-4-3);
+  padding-block-start: var(--size-4-9);
+  border-block-start: 1px solid var(--background-modifier-border);
+}
+
+body.is-phone .abyss-settings-tab .setting-item-control > select:not([aria-hidden='true']) {
+  inline-size: 100%;
 }
 
 .abyss-settings-section {
@@ -2168,16 +2264,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   gap: var(--size-4-2);
 }
 
-.abyss-settings-section-header:hover {
-  background: var(--background-modifier-hover);
-}
-
-.abyss-settings-section-header:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-}
-
-.abyss-settings-section-icon {
+.abyss-settings-section-icon,
+.abyss-settings-section-chevron {
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -2186,7 +2274,11 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--text-muted);
 }
 
-.abyss-settings-section-icon svg {
+.abyss-settings-section-icon svg,
+.abyss-settings-section-chevron svg,
+.abyss-settings-card-chevron svg,
+.abyss-status-icon-result-icon svg,
+.abyss-status-icon-locked-preview svg {
   width: 16px;
   height: 16px;
 }
@@ -2198,18 +2290,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-settings-section-chevron {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
   transition: transform 150ms ease;
-}
-
-.abyss-settings-section-chevron svg {
-  width: 16px;
-  height: 16px;
 }
 
 .abyss-settings-section.is-open .abyss-settings-section-chevron {
@@ -2225,7 +2306,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   padding: var(--size-4-3) var(--size-4-4) var(--size-4-2);
 }
 
-.abyss-settings-section-body[hidden] {
+.abyss-settings-section-body[hidden],
+.abyss-shortcut-save-retry[hidden],
+.abyss-shortcut-issue:empty {
   display: none;
 }
 
@@ -2247,15 +2330,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-shortcut-save-feedback {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
   padding-inline: var(--size-4-3);
   color: var(--text-error);
-}
-
-.abyss-shortcut-save-retry[hidden] {
-  display: none;
 }
 
 .abyss-shortcut-row {
@@ -2296,10 +2372,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   align-items: flex-start;
 }
 
-.abyss-shortcut-issue:empty {
-  display: none;
-}
-
 @media (width <= 480px) {
   .abyss-shortcut-row {
     grid-template-columns: 1fr;
@@ -2308,17 +2380,14 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* ---- Center Panel ---- */
 .abyss-center-header {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
   padding: var(--size-4-3) var(--size-4-4);
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 :is(.abyss-center-header, .abyss-cal-nav) {
   box-sizing: border-box;
+  flex-shrink: 0;
   min-height: var(--abyss-center-toolbar-height);
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .abyss-center-title {
@@ -2332,8 +2401,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-center-search {
   height: var(--abyss-toolbar-control-size);
   border-radius: 6px;
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
   color: var(--text-normal);
   padding: 0 var(--size-4-2);
   font-size: 13px;
@@ -2342,7 +2409,10 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   transition: border-color 0.15s;
 }
 
-.abyss-center-search:focus {
+.abyss-center-search:focus,
+.abyss-repeat-chip:not(.abyss-chip-empty),
+.abyss-right-desc:focus,
+body.is-phone .abyss-panel-view .abyss-center-search:focus {
   border-color: var(--interactive-accent);
 }
 
@@ -2429,9 +2499,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--text-faint);
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
   user-select: none;
   margin-top: var(--size-2-1);
   border-top: 1px solid var(--background-modifier-border);
@@ -2453,11 +2520,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-group-header:is(:hover, :focus-within) .abyss-group-add {
   opacity: 1;
   pointer-events: auto;
-}
-
-.abyss-group-add:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 2px;
 }
 
 .abyss-group-header--first {
@@ -2542,7 +2604,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* The delete button is a flex box whose only item is the icon, so it takes the same strut as the
    lock below and centres on the caps with the marker. */
-.abyss-task-card-main-row > .abyss-task-delete-btn::before {
+.abyss-task-card-main-row > .abyss-task-delete-btn::before,
+.abyss-task-badges > .abyss-dep-indicator > .abyss-dep-lock::before {
   content: '';
   inline-size: 0;
   block-size: calc(2 * var(--abyss-task-card-cap-half));
@@ -2562,12 +2625,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   align-items: center;
 }
 
-.abyss-task-badges > .abyss-dep-indicator > .abyss-dep-lock::before {
-  content: '';
-  inline-size: 0;
-  block-size: calc(2 * var(--abyss-task-card-cap-half));
-}
-
 .abyss-task-card-main-row > .abyss-status-marker,
 .abyss-task-card-main-row > .abyss-recurrence-badge,
 .abyss-task-card-main-row > .abyss-status-control > .abyss-status-marker {
@@ -2577,8 +2634,18 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   flex-basis: var(--abyss-task-card-marker-size);
 }
 
+.abyss-tg-allday-cell.is-drag-over,
+.abyss-settings-section-header:hover,
 .abyss-task-card:hover,
-.abyss-rule-row:is(:hover, .is-selected) {
+.abyss-rule-row:is(:hover, .is-selected),
+.abyss-month-picker button.abyss-month-picker-btn:hover,
+.abyss-year-picker button.abyss-year-picker-btn:hover,
+.abyss-right-title:focus,
+.abyss-right-title-view:hover,
+.abyss-right-action-btn:hover,
+.abyss-priority-option:hover,
+.abyss-status-popover-flag:hover,
+.abyss-status-popover-row:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -2592,23 +2659,12 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   box-shadow: inset 2px 0 0 var(--interactive-accent);
 }
 
+.abyss-center:focus-visible,
 .abyss-task-card:focus-visible,
 .abyss-search-context .abyss-subtask-row:focus-visible,
 .abyss-command-tree .abyss-subtask-row:focus-visible {
   outline: 1px solid var(--background-modifier-border-focus);
   outline-offset: -1px;
-}
-
-.abyss-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  inset-inline-start: -10000px;
-  white-space: nowrap;
-  border: 0;
 }
 
 /* Status marker — chip replacing the native checkbox at task render sites.
@@ -2653,11 +2709,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   flex: 0 0 auto;
   border-radius: 5px;
   cursor: not-allowed;
-}
-
-.abyss-status-control:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 2px;
 }
 
 .abyss-status-marker--continuation {
@@ -2825,13 +2876,11 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   align-items: baseline;
 }
 
-.abyss-search-context .abyss-task-body,
-.abyss-command-tree .abyss-task-body {
+:is(.abyss-search-context, .abyss-command-tree) .abyss-task-body {
   flex: 1 1 auto;
 }
 
-.abyss-search-context .abyss-subtask-title-row,
-.abyss-command-tree .abyss-subtask-title-row {
+:is(.abyss-search-context, .abyss-command-tree) .abyss-subtask-title-row {
   font-size: var(--font-ui-small);
   line-height: var(--line-height-tight);
 }
@@ -2844,8 +2893,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-task-card .abyss-search-context > .abyss-subtask-content,
 .abyss-task-card .abyss-search-context .abyss-subtask-content > .abyss-subtask-content,
 .abyss-task-card .abyss-search-context .abyss-comment-row,
-.abyss-command-tree .abyss-task-card > .abyss-subtask-content,
-.abyss-command-tree .abyss-subtask-content > .abyss-subtask-content,
+.abyss-command-tree :is(.abyss-task-card, .abyss-subtask-content) > .abyss-subtask-content,
 .abyss-command-tree .abyss-comment-row {
   margin-inline-start: var(--size-4-3);
   margin-top: var(--size-4-1);
@@ -2865,9 +2913,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   font-size: var(--font-smallest, 11px);
   color: var(--text-muted);
   margin-top: var(--size-2-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The description belongs to the title column. Inline-size containment keeps its length out of
@@ -2951,9 +2996,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-task-tag {
   font-size: 11px;
   max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--abyss-tag-color, var(--text-faint));
   background: transparent;
   border: none;
@@ -3057,16 +3099,10 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Delete button on task card */
 .abyss-task-delete-btn {
-  background: transparent;
-  border: none;
   color: var(--text-muted);
-  cursor: pointer;
   font-size: 18px;
   width: 24px;
   height: var(--abyss-task-card-marker-size);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 4px;
   flex-shrink: 0;
   transition:
@@ -3151,12 +3187,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-add-task-trigger {
-  display: flex;
-  align-items: center;
   block-size: var(--abyss-inline-capture-block-size);
   box-sizing: border-box;
   width: 100%;
-  gap: var(--size-4-2);
   padding-block: 0;
   padding-inline: 10px;
   border: 1px solid var(--background-modifier-border);
@@ -3182,6 +3215,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   background: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 8%);
 }
 
+.abyss-mg-add-btn:focus-visible,
 .abyss-add-task-trigger:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
@@ -3266,10 +3300,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-capture-destination {
-  overflow: hidden;
   color: var(--text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-capture-pending {
@@ -3282,6 +3313,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--text-error);
 }
 
+.abyss-detached-draft > [aria-live='polite'],
+.abyss-detached-drafts-status,
+.abyss-sr-only,
 :is(
   .abyss-capture-surface--inline .abyss-capture-destination,
   .abyss-capture-surface--inline .abyss-capture-error
@@ -3366,9 +3400,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--size-2-1) var(--size-4-2);
   padding: var(--size-4-2);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: var(--background-primary);
   box-shadow: var(--shadow-s, none);
   pointer-events: none;
 }
@@ -3386,14 +3418,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* ── Calendar Nav ─────────────────────────────────────── */
 .abyss-cal-nav {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
   padding: var(--size-4-2) var(--size-4-3);
-  border-bottom: 1px solid var(--background-modifier-border);
-  gap: var(--size-4-2);
-  flex-shrink: 0;
 }
 
 .abyss-cal-nav-right {
@@ -3513,7 +3540,14 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
     color 0.1s;
 }
 
-:is(.abyss-cal-nav-today, .abyss-cal-view-btn, .abyss-view-mode):hover {
+.abyss-mg-week-btn:hover,
+:is(.abyss-cal-nav-today, .abyss-cal-view-btn, .abyss-view-mode):hover,
+.abyss-chip-remove:hover,
+.abyss-popover-clear-icon-btn:hover,
+.abyss-filter-chip-x:hover,
+.abyss-view-state-btn:hover,
+.abyss-left-add:hover,
+.abyss-project-value-picker button.abyss-project-value-picker-action:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -3556,8 +3590,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   gap: var(--size-4-1);
   padding: var(--size-4-2);
   min-width: 180px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
   box-shadow: var(--shadow-l, none);
 }
@@ -3583,11 +3615,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   transition: background 0.1s;
 }
 
-.abyss-month-picker button.abyss-month-picker-btn:hover,
-.abyss-year-picker button.abyss-year-picker-btn:hover {
-  background: var(--background-modifier-hover);
-}
-
+.abyss-mg-add-btn:hover,
 .abyss-month-picker button.abyss-month-picker-btn.is-active,
 .abyss-year-picker button.abyss-year-picker-btn.is-active {
   background: var(--interactive-accent);
@@ -3724,10 +3752,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   text-decoration: none;
 }
 
-.abyss-breadcrumb-sep {
-  color: var(--text-faint);
-}
-
 .abyss-breadcrumb .abyss-inspector-back {
   width: auto;
   height: 24px;
@@ -3789,10 +3813,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   min-width: 0;
 }
 
-.abyss-right-title:focus {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-right-title-view {
   min-height: var(--input-height, 30px);
   border-radius: var(--radius-s);
@@ -3807,16 +3827,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   overflow: hidden;
   line-height: 1.4;
   overflow-wrap: anywhere;
-}
-
-.abyss-right-title-view:hover {
-  background: var(--background-modifier-hover);
-}
-
-.abyss-suggest-path,
-.abyss-rule-hint {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
 }
 
 .abyss-link-suggest.suggestion-container {
@@ -3870,19 +3880,40 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   padding: 0;
   box-sizing: border-box;
   flex-shrink: 0;
-  border: none;
-  background: transparent;
   border-radius: 4px;
-  cursor: pointer;
   color: var(--icon-color);
   font-size: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.abyss-right-action-btn:hover {
-  background: var(--background-modifier-hover);
+/* Picker and input surfaces */
+
+.abyss-mg-week-btn,
+.abyss-center-search,
+.abyss-chip,
+.abyss-popover,
+.abyss-tag-dropdown-anchored .abyss-tag-input-feedback:not(:empty),
+.abyss-tag-dropdown {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.abyss-calendar-capture-feedback,
+.abyss-month-picker,
+.abyss-year-picker,
+.abyss-recurrence-presets button,
+.abyss-recurrence-delete-confirm-dialog,
+.abyss-context-menu {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.abyss-popover,
+.abyss-tag-dropdown,
+.abyss-view-state-popover,
+.abyss-project-kanban-hover-preview,
+.abyss-context-menu {
+  position: absolute;
+  box-shadow: var(--shadow-s, none);
 }
 
 /* Chips */
@@ -3893,19 +3924,21 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   padding: var(--size-4-1) var(--size-4-3) var(--size-2-3);
 }
 
-.abyss-chip {
+.abyss-chip,
+.abyss-filter-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--size-4-1);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.abyss-chip {
   height: 24px;
   padding: 0 10px;
   border-radius: var(--radius-l);
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-  font-size: var(--font-ui-smaller);
-  color: var(--text-normal);
   cursor: pointer;
-  white-space: nowrap;
   transition:
     border-color 0.1s,
     background 0.1s;
@@ -3914,7 +3947,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   vertical-align: middle;
 }
 
-.abyss-chip:hover {
+.abyss-chip:hover,
+.abyss-chip-tag:hover {
   background: var(--background-modifier-hover);
   border-color: var(--interactive-accent);
 }
@@ -3927,11 +3961,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-chip-tag {
   cursor: default;
   color: var(--abyss-chip-tag-color, var(--text-normal));
-}
-
-.abyss-chip-tag:hover {
-  background: var(--background-modifier-hover);
-  border-color: var(--interactive-accent);
 }
 
 .abyss-chip-add--hidden {
@@ -3949,14 +3978,10 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-chip-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 14px;
   height: 14px;
   border: none;
   background: transparent;
-  color: var(--text-muted);
   cursor: pointer;
   border-radius: 50%;
   font-size: 12px;
@@ -3968,19 +3993,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
     color 0.1s;
 }
 
-.abyss-chip-remove:hover,
-.abyss-popover-clear-icon-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 /* Popovers */
 .abyss-popover {
-  position: absolute;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: 0.5rem;
-  box-shadow: var(--shadow-s, none);
   z-index: 100;
   padding: 0.5rem;
   min-width: 10rem;
@@ -4012,14 +4027,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   width: 1.5rem;
   height: 1.5rem;
   padding: 0;
-  border: none;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
   border-radius: 0.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .abyss-popover-clear-icon-btn svg {
@@ -4144,16 +4153,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   margin-inline-end: var(--size-2-1);
 }
 
-.abyss-repeat-chip:not(.abyss-chip-empty) {
-  border-color: var(--interactive-accent);
-}
-
-.abyss-repeat-chip:focus-visible,
-.abyss-recurrence-editor :is(button, input, select):focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
 .abyss-recurrence-popover {
   box-sizing: border-box;
   inline-size: min(22rem, calc(100% - (var(--abyss-popover-edge-gap, 0.5rem) * 2)));
@@ -4210,9 +4209,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-recurrence-presets button {
   min-height: 1.75rem;
   padding: 0 0.55rem;
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: var(--background-primary);
   color: var(--text-muted);
   box-shadow: none;
   font-size: inherit;
@@ -4332,10 +4329,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   display: none;
 }
 
-.abyss-recurrence-delete-warning {
-  color: var(--text-warning, var(--color-orange));
-}
-
 .abyss-recurrence-preview {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -4361,10 +4354,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   font-size: var(--font-ui-small);
   font-weight: var(--font-medium, 500);
   overflow-wrap: anywhere;
-}
-
-.abyss-recurrence-status {
-  color: var(--text-error);
 }
 
 .abyss-recurrence-actions-spacer {
@@ -4404,9 +4393,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   box-sizing: border-box;
   inline-size: min(26rem, 100%);
   padding: var(--size-4-5);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-l);
-  background: var(--background-primary);
   box-shadow: var(--shadow-l, none);
   color: var(--text-normal);
 }
@@ -4423,7 +4410,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   line-height: var(--line-height-normal);
 }
 
-.abyss-recurrence-delete-confirm-actions {
+.abyss-recurrence-delete-confirm-actions,
+.abyss-rename-btn-row {
   display: flex;
   justify-content: flex-end;
   gap: var(--size-4-2);
@@ -4446,11 +4434,7 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 .abyss-priority-option-flag {
   width: 0.9em;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  color: var(--text-muted);
 }
 
 /* Filled flag: the banner path is filled with the current colour so every
@@ -4460,10 +4444,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   width: 0.9em;
   height: 0.9em;
   fill: currentcolor;
-}
-
-.abyss-priority-option:hover {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-priority-option.is-active {
@@ -4536,21 +4516,13 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-status-popover-flag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 1.5rem;
   height: 1.5rem;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 0.35rem;
   background: transparent;
-  color: var(--text-muted);
   cursor: pointer;
-}
-
-.abyss-status-popover-flag:hover {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-status-popover-flag.is-active {
@@ -4567,34 +4539,17 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   fill: currentcolor;
 }
 
-.abyss-status-popover-flag[data-abyss-priority='A'] {
-  color: var(--color-red);
-}
-
-.abyss-status-popover-flag[data-abyss-priority='B'] {
-  color: var(--color-orange);
-}
-
-.abyss-status-popover-flag[data-abyss-priority='C'] {
-  color: var(--color-yellow);
-}
-
-.abyss-status-popover-flag[data-abyss-priority='E'] {
-  color: var(--color-blue);
-}
-
-.abyss-status-popover-flag[data-abyss-priority='F'] {
-  color: var(--color-purple);
-}
-
+.abyss-status-popover-flag[data-abyss-priority='A'],
 .abyss-menu-priority-flag[data-abyss-priority='A'] .menu-item-icon {
   color: var(--color-red);
 }
 
+.abyss-status-popover-flag[data-abyss-priority='B'],
 .abyss-menu-priority-flag[data-abyss-priority='B'] .menu-item-icon {
   color: var(--color-orange);
 }
 
+.abyss-status-popover-flag[data-abyss-priority='C'],
 .abyss-menu-priority-flag[data-abyss-priority='C'] .menu-item-icon {
   color: var(--color-yellow);
 }
@@ -4603,10 +4558,12 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--text-muted);
 }
 
+.abyss-status-popover-flag[data-abyss-priority='E'],
 .abyss-menu-priority-flag[data-abyss-priority='E'] .menu-item-icon {
   color: var(--color-blue);
 }
 
+.abyss-status-popover-flag[data-abyss-priority='F'],
 .abyss-menu-priority-flag[data-abyss-priority='F'] .menu-item-icon {
   color: var(--color-purple);
 }
@@ -4660,10 +4617,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   cursor: pointer;
 }
 
-.abyss-status-popover-row:hover {
-  background: var(--background-modifier-hover);
-}
-
 /* Shrink the status marker to the native menu-item icon slot (16px) so rows are
    as compact as Obsidian's own menu — the card-sized 19px marker read as chunky. */
 .abyss-status-popover-row .abyss-status-marker {
@@ -4693,9 +4646,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 .abyss-status-popover-name {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-status-popover-check {
@@ -4770,9 +4720,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-right-section-header {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
   margin-bottom: var(--size-4-2);
 }
 
@@ -4782,26 +4729,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
-}
-
-.abyss-right-desc {
-  display: block;
-  width: 100%;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  padding: var(--size-4-2);
-  background: var(--background-secondary);
-  color: var(--text-normal);
-  font-size: var(--font-ui-small);
-  resize: vertical;
-  min-height: 60px;
-  font-family: var(--font-text, var(--font-text-theme));
-  outline: none;
-  box-sizing: border-box;
-}
-
-.abyss-right-desc:focus {
-  border-color: var(--interactive-accent);
 }
 
 .abyss-right-desc-view {
@@ -4851,10 +4778,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 .abyss-right-desc-view:hover {
   border-color: var(--background-modifier-border-hover);
-}
-
-.abyss-right-desc-empty {
-  color: var(--text-faint);
 }
 
 /* Sub-tasks */
@@ -5066,10 +4989,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   opacity: 1;
 }
 
-.abyss-dep-row.is-unavailable .abyss-dep-remove {
-  color: var(--text-warning, var(--color-orange));
-}
-
 :is(.abyss-subtask-remove, .abyss-dep-remove, .abyss-time-row-remove):hover {
   background: var(--background-modifier-hover);
 }
@@ -5097,6 +5016,8 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   justify-content: flex-start;
 }
 
+.abyss-repeat-chip:focus-visible,
+.abyss-recurrence-editor :is(button, input, select):focus-visible,
 :is(.abyss-undo-row, .abyss-dep-search, .abyss-time-tracking-popover, .abyss-rail-tracking)
   button:focus-visible,
 .abyss-time-badge > button:focus-visible,
@@ -5208,10 +5129,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-dep-search-create,
 .abyss-dep-search-error {
   padding: var(--size-2-3);
-}
-
-.abyss-dep-search-error {
-  color: var(--text-error);
 }
 
 .abyss-subtask-list {
@@ -5331,6 +5248,11 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   gap: var(--size-4-2);
 }
 
+/* Keep dependency badges on the first text baseline, as on root task cards. */
+.abyss-command-tree .abyss-subtask-title-row {
+  display: block;
+}
+
 .abyss-subtask-title-row .abyss-subtask-label {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5442,21 +5364,25 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   font-size: var(--font-ui-smaller);
 }
 
+.abyss-right-desc,
 .abyss-comment-input {
+  display: block;
   width: 100%;
-  min-height: 60px;
-  resize: vertical;
   border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
   padding: var(--size-4-2);
-  font-size: var(--font-ui-small);
   background: var(--background-secondary);
   color: var(--text-normal);
-  margin-top: var(--size-4-2);
-  box-sizing: border-box;
-  display: block;
+  font-size: var(--font-ui-small);
+  resize: vertical;
+  min-height: 60px;
   font-family: var(--font-text, var(--font-text-theme));
   outline: none;
+  box-sizing: border-box;
+}
+
+.abyss-comment-input {
+  margin-top: var(--size-4-2);
 }
 
 .abyss-comment-input:focus {
@@ -5533,8 +5459,6 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 .abyss-tag-dropdown-anchored .abyss-tag-input-feedback:not(:empty) {
   align-self: stretch;
   padding: var(--size-4-1);
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   box-shadow: var(--shadow-s, none);
 }
@@ -5684,14 +5608,10 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 }
 
 .abyss-tag-dropdown {
-  position: absolute;
   top: calc(100% + 4px);
   left: 0;
   z-index: 200;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
-  box-shadow: var(--shadow-s, none);
   min-width: 160px;
   max-height: 220px;
   overflow-y: auto;
@@ -5717,13 +5637,9 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
 
 /* Context menu */
 .abyss-context-menu {
-  position: absolute;
   top: 100%;
   right: 0;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
-  box-shadow: var(--shadow-s, none);
   z-index: 100;
   min-width: 140px;
   overflow: hidden;
@@ -5743,18 +5659,10 @@ button.abyss-compact-pane-button[aria-expanded='true'] {
   color: var(--text-normal);
 }
 
-.abyss-context-item:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-context-separator {
   height: 1px;
   margin: var(--size-4-1) 0;
   background: var(--background-modifier-border);
-}
-
-.abyss-context-item.abyss-context-danger {
-  color: var(--text-error);
 }
 
 /* Time popover */
@@ -5861,9 +5769,6 @@ body.abyss-modal-open .popover.hover-popover {
 .abyss-pinned-tag {
   font-size: var(--font-smallest);
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .abyss-pinned-tag:hover {
@@ -5892,12 +5797,6 @@ body.abyss-modal-open .popover.hover-popover {
   margin-bottom: var(--size-4-3);
 }
 
-.abyss-rename-btn-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--size-4-2);
-}
-
 /* ── Center header controls ─────────────────────────────────── */
 .abyss-center-controls {
   margin-left: auto;
@@ -5907,49 +5806,50 @@ body.abyss-modal-open .popover.hover-popover {
   position: relative;
 }
 
+/* Keep these surface fills after the shared drop target rules. */
+
+.abyss-filter-chip,
+.abyss-view-state-popover,
+:is(.abyss-project-kanban-column, .abyss-task-kanban-column),
+.abyss-project-kanban-hover-preview,
+.abyss-project-column-setting,
+.abyss-project-value-row,
+.abyss-detached-drafts {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.abyss-project-creation-composer,
+.abyss-project-kanban-hover-card,
+.abyss-project-kanban-card,
+.abyss-statistics-details {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
 /* ── Property filter chips ──────────────────────────────────── */
 .abyss-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--size-4-1);
   height: 22px;
   padding: 0 var(--size-4-1) 0 10px;
   border-radius: var(--radius-l);
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  white-space: nowrap;
 }
 
 .abyss-filter-chip-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 16px;
   height: 16px;
   background: none;
   border: none;
   border-radius: 50%;
-  color: var(--text-muted);
   cursor: pointer;
   font-size: 13px;
   line-height: 1;
   padding: 0;
 }
 
-.abyss-filter-chip-x:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 /* ── View-state (sort/group) button ─────────────────────── */
 .abyss-view-state-btn {
   position: relative;
-  display: inline-flex;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
   inline-size: var(--abyss-toolbar-control-size);
   block-size: var(--abyss-toolbar-control-size);
   padding: 0;
@@ -5957,12 +5857,6 @@ body.abyss-modal-open .popover.hover-popover {
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--text-muted);
-}
-
-.abyss-view-state-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
 }
 
 .abyss-view-state-btn--active {
@@ -5982,7 +5876,6 @@ body.abyss-modal-open .popover.hover-popover {
 
 /* ── View-state popover ─────────────────────────────────────── */
 .abyss-view-state-popover {
-  position: absolute;
   box-sizing: border-box;
   z-index: 100;
   width: min(360px, var(--abyss-view-state-max-width));
@@ -5990,14 +5883,16 @@ body.abyss-modal-open .popover.hover-popover {
   max-width: var(--abyss-view-state-max-width);
   max-height: min(420px, var(--abyss-view-state-max-height));
   overflow: hidden auto;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
-  box-shadow: var(--shadow-s, none);
 }
 
 .abyss-center-controls:not(.abyss-project-table-controls) > .abyss-view-state-popover {
   width: min(260px, var(--abyss-view-state-max-width));
+}
+
+.abyss-center-controls.is-canvas > .abyss-view-state-popover {
+  width: 296px;
+  max-height: min(460px, var(--abyss-view-state-max-height));
 }
 
 .abyss-view-state-row {
@@ -6026,7 +5921,10 @@ body.abyss-modal-open .popover.hover-popover {
   white-space: normal;
 }
 
-.abyss-view-state-popover button.abyss-view-state-row-main:hover {
+.abyss-context-item:hover,
+.abyss-view-state-popover button.abyss-view-state-row-main:hover,
+button.abyss-view-state-option[aria-pressed]:hover,
+.abyss-project-value-picker-option:is(:hover, .is-active) {
   background: var(--background-modifier-hover);
 }
 
@@ -6085,10 +5983,6 @@ button.abyss-view-state-option[aria-pressed] {
   font-size: var(--font-ui-small);
   color: var(--text-normal);
   white-space: normal;
-}
-
-button.abyss-view-state-option[aria-pressed]:hover {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-view-state-option-check {
@@ -6235,31 +6129,20 @@ button.abyss-view-state-option[aria-pressed]:hover {
 
 .abyss-left-section-title {
   flex: 1;
-  font-size: var(--font-ui-smaller);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--text-muted);
 }
 
 .abyss-left-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  color: var(--text-muted);
   opacity: 0;
   transition: opacity 0.1s ease;
 }
 
 .abyss-left-section-header--collapsible:hover .abyss-left-add {
   opacity: 1;
-}
-
-.abyss-left-add:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
 }
 
 .abyss-left-add svg {
@@ -6311,8 +6194,6 @@ button.abyss-view-state-option[aria-pressed]:hover {
 }
 
 .abyss-progress-label {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -6344,10 +6225,7 @@ button.abyss-view-state-option[aria-pressed]:hover {
 }
 
 .abyss-projects-toolbar {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: var(--size-4-2);
   min-height: var(--abyss-center-toolbar-height);
   padding: 17px var(--size-4-4) var(--size-4-3);
   border-bottom: 1px solid var(--background-modifier-border);
@@ -6511,10 +6389,7 @@ table.abyss-project-table {
 
 .abyss-project-table-column-label {
   flex: 0 1 auto;
-  overflow: hidden;
   min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-project-table-header-cell.is-drop-before::before,
@@ -6541,11 +6416,16 @@ table.abyss-project-table {
   color: var(--text-normal);
 }
 
+.abyss-settings-section-header:focus-visible,
 :is(
   .abyss-project-table-column-button,
   .abyss-project-table-cell,
   .abyss-project-table-group-toggle
-):focus-visible {
+):focus-visible,
+:is(.abyss-project-timeline-track, .abyss-project-timeline-bar):focus-visible,
+.abyss-project-timeline-axis button:focus-visible,
+.abyss-project-value-row.abyss-drag-over,
+.abyss-settings-card.abyss-drag-over {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -6611,10 +6491,7 @@ table.abyss-project-table {
 }
 
 .abyss-project-table-cell {
-  overflow: hidden;
   max-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 :is(.abyss-project-table-header-cell, .abyss-project-table-cell).is-align-center {
@@ -6651,6 +6528,7 @@ table.abyss-project-table {
   background: color-mix(in srgb, var(--background-primary) 82%, var(--interactive-accent) 18%);
 }
 
+.abyss-canvas-tray.is-target,
 .abyss-project-table-cell.is-selection-focus {
   box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
@@ -6731,10 +6609,7 @@ table.abyss-project-table {
 }
 
 .abyss-project-description-text {
-  overflow: hidden;
   min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-md > p:only-child {
@@ -6830,13 +6705,12 @@ table.abyss-project-table {
 }
 
 .abyss-projects-group-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .abyss-projects-group-count {
-  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -6846,18 +6720,18 @@ table.abyss-project-table {
 }
 
 .abyss-project-table-drop-hint {
-  overflow: hidden;
   max-width: 220px;
   color: var(--text-faint);
   font-weight: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-project-table-group-row.is-drop-target .abyss-project-table-drop-hint {
   color: var(--interactive-accent);
 }
 
+.abyss-recurrence-status,
+.abyss-dep-search-error,
+.abyss-context-item.abyss-context-danger,
 .abyss-project-table-group-row.is-drop-disabled .abyss-project-table-drop-hint {
   color: var(--text-error);
 }
@@ -7041,8 +6915,6 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-progress-value {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -7077,12 +6949,6 @@ button.abyss-project-table-status-pill {
   max-width: 140px;
 }
 
-.abyss-project-table-values[data-property-type='tags'] .abyss-project-table-tag-content {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .abyss-project-table-values[data-property-type='tags'] .abyss-project-table-tag-link {
   text-decoration: none;
 }
@@ -7102,16 +6968,11 @@ button.abyss-project-table-status-pill {
   padding: 1px var(--size-2-3);
   border-radius: var(--radius-s);
   background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   text-overflow: ellipsis;
 }
 
 .abyss-project-table-value-text {
-  overflow: hidden;
   max-width: 128px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 :is(.abyss-projects-table, .abyss-project-dashboard-properties)
@@ -7138,13 +6999,9 @@ button.abyss-project-table-status-pill {
   justify-content: center;
 }
 
-.abyss-project-table-value:hover .abyss-project-table-value-remove,
-.abyss-project-table-value:focus-within .abyss-project-table-value-remove,
+.abyss-project-table-value:is(:hover, :focus-within) .abyss-project-table-value-remove,
 :is(.abyss-projects-table, .abyss-project-dashboard-properties)
-  .abyss-project-table-tag-value:hover
-  .abyss-project-table-value-remove,
-:is(.abyss-projects-table, .abyss-project-dashboard-properties)
-  .abyss-project-table-tag-value:focus-within
+  .abyss-project-table-tag-value:is(:hover, :focus-within)
   .abyss-project-table-value-remove {
   opacity: 1;
 }
@@ -7155,7 +7012,11 @@ button.abyss-project-table-status-pill {
   background: var(--tag-background, var(--background-secondary));
 }
 
-.abyss-project-table-empty-value {
+.abyss-breadcrumb-sep,
+.abyss-right-desc-empty,
+.abyss-project-table-empty-value,
+.abyss-project-column-required,
+.abyss-project-time-label {
   color: var(--text-faint);
 }
 
@@ -7251,8 +7112,7 @@ button.abyss-project-table-status-pill {
   box-shadow: none;
 }
 
-.abyss-project-editor-input,
-.abyss-project-editor-status {
+.abyss-project-editor-input {
   width: 100%;
   min-width: 0;
   margin: 0;
@@ -7333,10 +7193,6 @@ button.abyss-project-table-status-pill {
   border-radius: var(--radius-s);
   cursor: pointer;
   grid-template-columns: 18px minmax(0, 1fr) 22px;
-}
-
-.abyss-project-value-picker-option:is(:hover, .is-active) {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-project-value-picker-option.is-active {
@@ -7425,11 +7281,6 @@ button.abyss-project-table-status-pill {
   text-align: left;
 }
 
-.abyss-project-value-picker button.abyss-project-value-picker-action:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 .abyss-project-value-picker-action-icon {
   display: inline-flex;
   flex: 0 0 auto;
@@ -7441,10 +7292,7 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-value-picker-action-label {
-  overflow: hidden;
   min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-project-editor-error {
@@ -7458,10 +7306,7 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-table-footer {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: var(--size-4-2);
   min-height: 38px;
   padding: 5px var(--size-4-3);
   border-top: 1px solid var(--background-modifier-border);
@@ -7492,18 +7337,13 @@ button.abyss-project-table-status-pill {
   box-sizing: border-box;
   gap: var(--size-4-2, var(--size-4-2));
   padding: var(--size-4-3, var(--size-4-3));
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
-  background: var(--background-primary);
   box-shadow: var(--shadow-l, none);
   color: var(--text-normal);
 }
 
 .abyss-project-creation-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--size-4-2);
   min-width: 0;
 }
 
@@ -7520,7 +7360,8 @@ button.abyss-project-table-status-pill {
   font-size: var(--font-ui-smaller);
 }
 
-.abyss-project-creation-error {
+.abyss-project-creation-error,
+.abyss-project-table-settings-error {
   color: var(--text-error);
   font-size: var(--font-ui-smaller);
 }
@@ -7577,9 +7418,7 @@ button.abyss-project-table-status-pill {
   min-height: 0;
   flex: 0 0 272px;
   flex-direction: column;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
-  background: var(--background-secondary);
 }
 
 :is(.abyss-project-kanban-column, .abyss-task-kanban-column):is(.is-collapsed, .is-compact-empty) {
@@ -7620,16 +7459,12 @@ button.abyss-project-table-status-pill {
 }
 
 :is(.abyss-projects-table, .abyss-task-kanban)
-  button:is(.abyss-project-kanban-column-toggle, .abyss-task-kanban-column-toggle) {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  padding: var(--size-4-1);
-  color: var(--text-muted);
-}
-
-:is(.abyss-projects-table, .abyss-task-kanban)
-  button:is(.abyss-project-kanban-column-create, .abyss-task-kanban-column-create) {
+  button:is(
+    .abyss-project-kanban-column-toggle,
+    .abyss-task-kanban-column-toggle,
+    .abyss-project-kanban-column-create,
+    .abyss-task-kanban-column-create
+  ) {
   width: 24px;
   height: 24px;
   flex: 0 0 auto;
@@ -7727,17 +7562,13 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-kanban-hover-preview {
-  position: absolute;
   z-index: var(--layer-popover, 30);
   display: flex;
   overflow: hidden;
   width: 272px;
   max-height: calc(100% - 16px);
   flex-direction: column;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
-  background: var(--background-secondary);
-  box-shadow: var(--shadow-s, none);
 }
 
 .abyss-project-kanban-hover-title,
@@ -7764,9 +7595,7 @@ button.abyss-project-table-status-pill {
 
 .abyss-project-kanban-hover-card {
   padding: var(--size-4-2);
-  border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
-  background: var(--background-primary);
   color: var(--text-normal);
   font-size: var(--font-ui-small);
 }
@@ -7791,6 +7620,7 @@ button.abyss-project-table-status-pill {
 
 .abyss-projects-table button.abyss-project-kanban-group-header {
   display: flex;
+  justify-content: flex-start;
   overflow: hidden;
   width: 100%;
   min-height: 24px;
@@ -7813,13 +7643,6 @@ button.abyss-project-table-status-pill {
   display: none;
 }
 
-.abyss-project-kanban-group-header .abyss-projects-group-label {
-  overflow: hidden;
-  min-width: 0;
-  flex: 1 1 auto;
-  text-overflow: ellipsis;
-}
-
 .abyss-project-kanban-group-chevron {
   display: flex;
   flex: 0 0 auto;
@@ -7838,9 +7661,7 @@ button.abyss-project-table-status-pill {
   min-width: 0;
   gap: var(--size-4-2);
   padding: 10px;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 7px;
-  background: var(--background-primary);
 }
 
 .abyss-project-kanban-card > * {
@@ -7892,8 +7713,6 @@ button.abyss-project-table-status-pill {
 
 .abyss-project-kanban-description {
   min-width: 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   line-height: 1.35;
 }
 
@@ -7938,11 +7757,8 @@ button.abyss-project-table-status-pill {
 }
 
 .abyss-project-kanban-field-label {
-  overflow: hidden;
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-project-kanban-field-value {
@@ -8054,8 +7870,6 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   top: 0;
   border-bottom: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
 }
 
 .abyss-project-timeline-axis-summary,
@@ -8176,6 +7990,7 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
   z-index: 4;
   left: 0;
   display: flex;
+  justify-content: flex-start;
   width: var(--abyss-project-timeline-summary-width);
   min-height: 30px;
   align-items: center;
@@ -8196,10 +8011,6 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
 .abyss-project-timeline-row {
   min-height: 35px;
   border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.abyss-project-timeline-row:is(:hover, .is-selected) {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-project-timeline-summary {
@@ -8275,13 +8086,10 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
 }
 
 .abyss-project-timeline-field-label {
-  overflow: hidden;
   flex: 0 0 auto;
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-project-timeline-field-value,
@@ -8356,12 +8164,6 @@ body .abyss-project-timeline-scroll::-webkit-scrollbar {
 
 .abyss-project-timeline-gridline.is-major {
   fill: color-mix(in srgb, var(--background-modifier-border) 74%, transparent);
-}
-
-:is(.abyss-project-timeline-track, .abyss-project-timeline-bar):focus-visible,
-.abyss-project-timeline-axis button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
 }
 
 .abyss-project-timeline-bar {
@@ -8541,10 +8343,6 @@ body.is-mobile
   box-shadow: none;
 }
 
-.abyss-view-state-popover button.abyss-view-state-option-move:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-view-state-popover button.abyss-view-state-option-action {
   min-width: 52px;
   height: 24px;
@@ -8565,15 +8363,6 @@ body.is-mobile
 
 .abyss-view-state-option-move[hidden] {
   display: none;
-}
-
-.abyss-projects-new-input {
-  position: sticky;
-  left: 0;
-  width: min(320px, calc(100% - 24px));
-  margin: var(--size-4-2) var(--size-4-3);
-  font-size: var(--font-ui-small);
-  flex: 0 0 auto;
 }
 
 /* Project table settings */
@@ -8617,9 +8406,7 @@ body.is-mobile
   display: block;
   min-width: 0;
   padding: 0;
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: var(--background-secondary);
 }
 
 .abyss-project-property-card > .abyss-settings-card-header {
@@ -8650,9 +8437,7 @@ body.is-mobile
   align-items: center;
   min-width: 0;
   padding: var(--size-2-3) var(--size-4-2);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: var(--background-secondary);
 }
 
 .abyss-project-value-row.has-left-panel {
@@ -8665,21 +8450,10 @@ body.is-mobile
   min-width: 0;
 }
 
-.abyss-project-value-row.abyss-dragging {
-  opacity: 0.5;
-}
-
-.abyss-project-value-row.abyss-drag-over {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-}
-
 .abyss-project-value-left-panel-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   white-space: nowrap;
 }
 
@@ -8709,53 +8483,29 @@ body.is-mobile
 @media (width <= 900px) {
   .abyss-project-value-row,
   .abyss-project-value-row.has-left-panel {
-    grid-template-columns: 20px minmax(88px, 1fr) minmax(0, 1fr) 32px;
+    grid-template-columns: 20px 1fr 1fr 44px;
   }
 
-  .abyss-project-value-appearance,
-  .abyss-project-value-left-panel-label,
-  .abyss-project-value-remove {
-    grid-row: 2;
-  }
-
+  .abyss-project-value-raw,
   .abyss-project-value-appearance {
-    grid-column: 2;
+    grid-column: span 2;
+  }
+
+  .abyss-project-value-alias {
+    grid-column: span 3;
+  }
+
+  .abyss-project-value-color {
+    grid-area: 1 / 4;
+  }
+
+  .abyss-project-value-remove {
+    grid-area: 2 / 4;
   }
 
   .abyss-project-value-left-panel-label {
-    grid-column: 3;
+    grid-column: 3 / -1;
   }
-
-  .abyss-project-value-remove {
-    grid-column: 4;
-  }
-}
-
-.abyss-project-column-setting.abyss-dragging {
-  opacity: 0.5;
-}
-
-.abyss-project-column-setting.abyss-drag-over {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-}
-
-.abyss-project-column-source {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.abyss-project-column-order {
-  display: flex;
-  align-items: center;
-  gap: var(--size-2-1);
-}
-
-.abyss-project-column-required {
-  color: var(--text-faint);
 }
 
 .abyss-project-column-required svg {
@@ -8792,20 +8542,9 @@ body.is-mobile
   width: 28px;
 }
 
-.abyss-project-column-add-row {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-}
-
 .abyss-project-column-add-input {
   flex: 1;
   min-width: 0;
-}
-
-.abyss-project-table-settings-error {
-  color: var(--text-error);
-  font-size: var(--font-ui-smaller);
 }
 
 .abyss-project-table-settings-error:empty {
@@ -8881,6 +8620,25 @@ body.is-mobile
     display: none;
   }
 
+  .abyss-project-property-card > .abyss-settings-card-header {
+    grid-template-columns: 28px minmax(0, 1fr) 32px 32px 28px;
+    row-gap: var(--size-4-2);
+  }
+
+  .abyss-project-column-source {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .abyss-project-column-source-badge {
+    display: inline-block;
+  }
+
+  .abyss-project-column-label {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
   .abyss-project-property-details > .abyss-project-property-single-line-setting {
     align-items: stretch;
     flex-direction: column;
@@ -8945,15 +8703,11 @@ button.abyss-project-back {
 
 .abyss-project-status-btn,
 .abyss-project-open-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 26px;
   height: 26px;
   padding: 0;
   background: transparent;
   border: none;
-  color: var(--text-muted);
   cursor: pointer;
   border-radius: 4px;
   box-shadow: none;
@@ -8965,11 +8719,8 @@ button.abyss-project-back {
 }
 
 .abyss-project-dashboard-metadata {
-  display: flex;
   flex: 0 0 auto;
   min-width: 0;
-  align-items: center;
-  gap: var(--size-4-2);
 }
 
 .abyss-project-host-title {
@@ -8977,11 +8728,8 @@ button.abyss-project-back {
 }
 
 .abyss-project-dashboard-header {
-  display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  align-items: center;
-  gap: var(--size-4-2);
 }
 
 button.abyss-project-dashboard-title {
@@ -8993,9 +8741,6 @@ button.abyss-project-dashboard-title {
   text-align: start;
   margin: 0;
   min-width: 4rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--font-ui-medium);
   font-weight: var(--font-semibold);
   line-height: var(--line-height-tight);
@@ -9066,7 +8811,17 @@ button.abyss-project-dashboard-date {
   border: 0;
 }
 
-:is(.abyss-project-dashboard-title, .abyss-project-dashboard-date):hover {
+.abyss-project-timeline-row:is(:hover, .is-selected),
+.abyss-view-state-popover button.abyss-view-state-option-move:hover,
+:is(.abyss-project-dashboard-title, .abyss-project-dashboard-date):hover,
+.abyss-project-dashboard-property:hover,
+.abyss-status-icon-field button.abyss-status-icon-result:hover,
+.abyss-time-row:hover,
+.abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover,
+.abyss-time-tracking-popover--tasks .abyss-tracked-day-header:hover,
+.abyss-tracked-row:hover,
+.abyss-command-note-title:hover,
+.abyss-popover button.abyss-command-history-select:is(:hover, [aria-current='true']) {
   background: var(--background-modifier-hover);
 }
 
@@ -9162,10 +8917,6 @@ button.abyss-project-dashboard-property-label {
   min-width: 0;
 }
 
-.abyss-project-dashboard-property:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-project-dashboard-editor {
   width: min(22rem, 100%);
   z-index: var(--layer-popover);
@@ -9225,10 +8976,6 @@ button.abyss-project-dashboard-property-label {
   white-space: nowrap;
 }
 
-.abyss-project-time-label {
-  color: var(--text-faint);
-}
-
 .abyss-project-time-value {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -9263,13 +9010,9 @@ button.abyss-project-dashboard-property-label {
   background: var(--background-secondary);
 }
 
+.abyss-project-value-row.abyss-dragging,
 .abyss-settings-card.abyss-dragging {
   opacity: 0.5;
-}
-
-.abyss-settings-card.abyss-drag-over {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
 }
 
 .abyss-settings-card-header {
@@ -9282,8 +9025,6 @@ button.abyss-project-dashboard-property-label {
 }
 
 .abyss-settings-card-badge {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
   background: var(--background-modifier-border);
   border-radius: 6px;
   padding: 1px 7px;
@@ -9304,21 +9045,12 @@ button.abyss-project-dashboard-property-label {
 .abyss-settings-card-title {
   flex: 1;
   font-weight: var(--font-semibold);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .abyss-settings-card-chevron {
   display: inline-flex;
   align-items: center;
   color: var(--text-muted);
-}
-
-.abyss-settings-card-chevron svg,
-.abyss-status-icon-result-icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 .abyss-settings-card-body {
@@ -9336,11 +9068,9 @@ button.abyss-project-dashboard-property-label {
 }
 
 .abyss-status-type-group-label {
-  font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
   margin: 0 0 var(--size-2-3) var(--size-2-1);
 }
 
@@ -9400,18 +9130,12 @@ button.abyss-project-dashboard-property-label {
   cursor: pointer;
 }
 
-.abyss-status-icon-field button.abyss-status-icon-result:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-status-icon-field button.abyss-status-icon-result.is-selected {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
 
 .abyss-status-icon-empty {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   padding: var(--size-4-1) var(--size-2-1);
 }
 
@@ -9429,41 +9153,22 @@ button.abyss-project-dashboard-property-label {
   vertical-align: middle;
 }
 
-.abyss-status-symbol-lock svg {
-  width: 12px;
-  height: 12px;
-}
-
 .abyss-status-symbol-locked {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
+.abyss-status-symbol-lock svg,
 .abyss-status-icon-lock svg {
   width: 12px;
   height: 12px;
 }
 
 .abyss-status-icon-locked-preview {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 30px;
   height: 30px;
   border-radius: 4px;
   opacity: 0.6;
-  color: var(--text-muted);
-}
-
-.abyss-status-icon-locked-preview svg {
-  width: 16px;
-  height: 16px;
-}
-
-.abyss-status-preview {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
 }
 
 .abyss-status-preview-title {
@@ -9483,7 +9188,10 @@ button.abyss-project-dashboard-property-label {
   > .abyss-center-shell
   > .abyss-center
   > .abyss-center-header,
-.abyss-center-shell > .abyss-center > .abyss-rule-surface > .abyss-center-header,
+.abyss-center-shell
+  > .abyss-center
+  > :is(.abyss-rule-surface, .abyss-statistics)
+  > .abyss-center-header,
 .abyss-layout--projects > .abyss-center-shell > .abyss-center .abyss-projects-toolbar {
   padding-top: calc(
     var(--abyss-toolbar-top-padding, var(--size-4-3)) + min(var(--abyss-shell-top-inset), 5px)
@@ -9509,14 +9217,10 @@ button.abyss-project-dashboard-property-label {
   margin: var(--size-4-2) var(--size-4-3);
   padding: var(--size-4-2);
   min-width: 0;
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background: var(--background-secondary);
 }
 
 .abyss-detached-drafts-title {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold);
 }
 
@@ -9532,11 +9236,6 @@ button.abyss-project-dashboard-property-label {
 
 .abyss-detached-draft-label {
   min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-detached-draft pre {
@@ -9557,19 +9256,6 @@ button.abyss-project-dashboard-property-label {
 .abyss-detached-draft-discard {
   padding: var(--size-2-1) var(--size-2-3);
   font-size: var(--font-ui-smaller);
-}
-
-.abyss-detached-draft > [aria-live='polite'],
-.abyss-detached-drafts-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  inset-inline-start: -10000px;
-  white-space: nowrap;
-  border: 0;
 }
 
 /* Keep the complete calendar toolbar and its portal visible in narrow center panes. */
@@ -9611,6 +9297,25 @@ body.is-phone .abyss-panel-view .abyss-center-title {
   display: none;
 }
 
+/* Keep the pane buttons aligned in Tasks, Analysis and Rules. The task switcher cells are
+   4px smaller than the standalone controls, so keep the latter at least 28px wide. */
+body.is-phone
+  :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+  .abyss-center-header {
+  --abyss-toolbar-control-size: clamp(28px, 10cqi, 36px);
+
+  gap: var(--size-4-1);
+}
+
+body.is-phone
+  :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+  .abyss-center-controls {
+  flex: 1;
+  min-inline-size: 0;
+  justify-content: flex-end;
+  gap: var(--size-4-1);
+}
+
 /* The native header names the project; keep controls first and metadata underneath. */
 body.is-phone .abyss-project-tasks > .abyss-center-header {
   flex-wrap: wrap;
@@ -9623,7 +9328,7 @@ body.is-phone .abyss-project-tasks .abyss-center-controls {
   gap: var(--size-4-1);
 }
 
-body.is-phone .abyss-project-tasks .abyss-center-search {
+body.is-phone .abyss-task-header .abyss-center-search {
   flex: 1 1 var(--size-4-8);
   min-inline-size: 0;
   width: auto;
@@ -9739,10 +9444,6 @@ body.is-phone .abyss-panel-view .abyss-center-search {
   border-radius: 8px;
   border-color: var(--background-modifier-border);
   background: var(--background-modifier-border);
-}
-
-body.is-phone .abyss-panel-view .abyss-center-search:focus {
-  border-color: var(--interactive-accent);
 }
 
 /* Obsidian's floating navigation covers the bottom of the view on phones. Each pane reserves the
@@ -10163,10 +9864,6 @@ body.is-tablet .abyss-tracked-row button.abyss-tracked-row-open {
   margin-inline-start: -8px;
 }
 
-.abyss-time-row:hover {
-  background: var(--background-modifier-hover);
-}
-
 /* The span is the reference detail under the two things the row is opened for. */
 .abyss-time-row-range {
   font-variant-numeric: tabular-nums;
@@ -10330,10 +10027,6 @@ span + span.abyss-time-row-node {
   outline-offset: -1px;
 }
 
-.abyss-rail-tracking :is(.abyss-rail-tracking-toggle, .abyss-rail-tracking-task):hover {
-  background: var(--background-modifier-hover);
-}
-
 /* Nothing left to resume, so the control says so by weight rather than by disappearing. */
 .abyss-rail-tracking .abyss-rail-tracking-toggle:disabled {
   color: var(--text-faint);
@@ -10372,6 +10065,8 @@ span + span.abyss-time-row-node {
   border-inline-start-color: var(--interactive-accent);
 }
 
+.abyss-recurrence-delete-warning,
+.abyss-dep-row.is-unavailable .abyss-dep-remove,
 :is(.abyss-time-badge, .abyss-time-row, .abyss-rail-tracking).is-stale {
   color: var(--text-warning, var(--color-orange));
 }
@@ -10418,16 +10113,8 @@ span + span.abyss-time-row-node {
   cursor: pointer;
 }
 
-.abyss-time-tracking-popover--tasks .abyss-tracked-day-header:hover,
-.abyss-tracked-row:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-tracked-day-name {
   flex: 1 1 auto;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* Both numbers report time already earned, so both read as the gain the popover is opened for. */
@@ -10440,8 +10127,6 @@ span + span.abyss-time-row-node {
 
 .abyss-tracked-group-heading {
   padding: var(--size-4-1) var(--size-2-3);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
 }
 
@@ -10526,8 +10211,6 @@ span + span.abyss-time-row-node {
 
 .abyss-tracked-row-start {
   grid-column: 1 / -1;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
 }
 
 /* The task is the row, so the parent name beside it gives up its width first. */
@@ -10537,8 +10220,6 @@ span + span.abyss-time-row-node {
 
 .abyss-tracked-row-parent {
   flex: 0 1 auto;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
 }
 
 .abyss-tracked-row-title,
@@ -10568,6 +10249,8 @@ span + span.abyss-time-row-node {
 
 /* The owned tooltip carries its theme inputs through the owner-document portal. */
 .abyss-statistics-tooltip {
+  overflow-wrap: anywhere;
+
   --ts-chart-tooltip-background: var(--background-secondary);
   --ts-chart-tooltip-color: var(--text-normal);
   --ts-chart-tooltip-border: 1px solid var(--background-modifier-border);
@@ -10636,10 +10319,6 @@ span + span.abyss-time-row-node {
   border-radius: var(--radius-s);
 }
 
-.abyss-statistics-tooltip {
-  overflow-wrap: anywhere;
-}
-
 /* Analysis shares the native left navigation; the task inspector is an explicit overlay. */
 :is(.abyss-layout--statistics, .abyss-layout--project-dashboard)
   > .abyss-right:not(.is-compact-open) {
@@ -10652,11 +10331,6 @@ span + span.abyss-time-row-node {
   inset-block: var(--abyss-compact-overlay-top, var(--abyss-center-toolbar-height)) 0;
   inset-inline-end: 0;
   inline-size: min(20rem, calc(100cqi - 48px));
-}
-
-:is(.abyss-layout--statistics, .abyss-layout--project-dashboard)
-  button.abyss-compact-pane-button.is-compact-available {
-  display: inline-flex;
 }
 
 .abyss-statistics {
@@ -10672,23 +10346,6 @@ span + span.abyss-time-row-node {
 
 .abyss-statistics button.abyss-view-state-btn {
   box-shadow: none;
-}
-
-.abyss-statistics > .abyss-center-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.abyss-statistics .abyss-center-title {
-  min-inline-size: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.abyss-statistics .abyss-center-controls {
-  margin-inline-start: 0;
-  flex-wrap: nowrap;
 }
 
 .abyss-statistics-content {
@@ -10723,7 +10380,6 @@ span + span.abyss-time-row-node {
   grid-column: 1 / -1;
 }
 
-.abyss-statistics-controls,
 .abyss-statistics-metrics,
 .abyss-statistics-legend,
 .abyss-statistics-intensity,
@@ -10734,13 +10390,20 @@ span + span.abyss-time-row-node {
   gap: var(--size-4-3);
 }
 
-.abyss-statistics-controls {
-  flex-wrap: nowrap;
-  gap: var(--size-4-2);
+/* The period slot keeps the pane buttons at opposite edges even in views without
+   a period. Style only the visible select and preserve the native arrow. */
+body.is-phone .abyss-statistics-controls {
+  flex: 1;
+  min-inline-size: 0;
 }
 
-.abyss-statistics-controls label {
-  min-inline-size: 0;
+body.is-phone .abyss-center-controls select[aria-label] {
+  flex: 1;
+  max-width: 100%;
+  inline-size: 100%;
+  block-size: var(--abyss-toolbar-control-size);
+  border-radius: 8px;
+  background-color: var(--background-modifier-border);
 }
 
 .abyss-statistics-section {
@@ -10758,11 +10421,15 @@ span + span.abyss-time-row-node {
   line-height: var(--line-height-normal);
 }
 
+.abyss-statistics-details h3,
 .abyss-statistics-section-heading h3 {
   margin: 0;
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
   font-family: var(--font-interface, var(--font-interface-theme));
+}
+
+.abyss-statistics-section-heading h3 {
   color: var(--text-normal);
 }
 
@@ -10800,7 +10467,8 @@ button.abyss-statistics-evidence-action {
 button.abyss-statistics-metric:hover,
 .abyss-statistics-legend button:hover,
 .abyss-statistics-chart-caption button:hover,
-button.abyss-statistics-evidence-action:hover {
+button.abyss-statistics-evidence-action:hover,
+.abyss-statistics-scope-tabs button[aria-pressed='true'] {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -10837,12 +10505,10 @@ button.abyss-statistics-evidence-action:hover {
   opacity: var(--abyss-statistics-key-opacity, 1);
 }
 
+.abyss-statistics-evidence-header,
 .abyss-statistics-context-row {
-  display: flex;
-  flex: 0 0 auto;
+  flex: none;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--size-4-2);
   padding: var(--size-4-2) var(--size-4-4);
 }
 
@@ -10867,15 +10533,6 @@ button.abyss-statistics-evidence-action:hover {
   min-inline-size: 0;
   overflow: hidden;
   border-block-start: 1px solid var(--background-modifier-border);
-}
-
-.abyss-statistics-evidence-header {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-4);
 }
 
 .abyss-statistics-evidence-header h3 {
@@ -10905,8 +10562,6 @@ button.abyss-statistics-evidence-action:hover {
   max-block-size: var(--abyss-pop-height);
   overflow: auto;
   padding: var(--size-4-4);
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   box-shadow: none;
   color: var(--text-normal);
@@ -10914,10 +10569,7 @@ button.abyss-statistics-evidence-action:hover {
 }
 
 .abyss-statistics-details h3 {
-  font-family: var(--font-interface, var(--font-interface-theme));
-  margin: 0 0 var(--size-4-2);
-  font-size: var(--font-ui-small);
-  font-weight: var(--font-semibold);
+  margin-bottom: var(--size-4-2);
 }
 
 .abyss-statistics-details p {
@@ -10939,11 +10591,6 @@ button.abyss-statistics-evidence-action:hover {
   box-shadow: none;
   background: transparent;
   color: var(--text-muted);
-}
-
-.abyss-statistics-scope-tabs button[aria-pressed='true'] {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
 }
 
 .abyss-statistics-actions select {
@@ -10980,6 +10627,12 @@ button.abyss-statistics-evidence-action:hover {
   color: var(--nav-item-color-active);
 }
 
+.abyss-group-add:focus-visible,
+.abyss-status-control:focus-visible,
+.abyss-capture-surface
+  .abyss-capture-metadata
+  .abyss-capture-chip
+  > button.abyss-capture-chip-body:focus-visible,
 .abyss-statistics button:focus-visible,
 .abyss-left--statistics button:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
@@ -11203,7 +10856,7 @@ button.abyss-statistics-row-button:focus-visible {
   font: inherit;
   line-height: inherit;
   min-width: 0;
-  min-height: 0;
+  min-block-size: var(--abyss-chip-target, 0);
   margin: 0;
   padding: 0;
   border: 0;
@@ -11226,43 +10879,20 @@ button.abyss-statistics-row-button:focus-visible {
   padding: 0;
 }
 
-.abyss-capture-chip-body .abyss-task-source-note-name {
+.abyss-capture-chip-body :is(.abyss-task-source-note-name, .abyss-task-date) {
   min-width: 0;
 }
 
-.abyss-capture-chip-body .abyss-task-date {
-  min-width: 0;
-}
-
-.abyss-capture-chip-body.is-removable:not(:disabled):is(:hover, :focus-visible) .abyss-task-tag,
 .abyss-capture-chip-body.is-removable:not(:disabled):is(:hover, :focus-visible)
-  .abyss-task-date
-  > span:not(.abyss-date-icon) {
+  :is(.abyss-task-tag, .abyss-task-date > span:not(.abyss-date-icon)) {
   text-decoration: line-through;
-}
-
-.abyss-capture-surface
-  .abyss-capture-metadata
-  .abyss-capture-chip
-  > button.abyss-capture-chip-body:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 2px;
 }
 
 @media (hover: none), (pointer: coarse) {
   .abyss-capture-surface .abyss-capture-metadata {
-    min-block-size: calc(24px + var(--size-4-2) - var(--size-2-1));
-  }
+    --abyss-chip-target: 24px;
 
-  .abyss-capture-surface
-    .abyss-capture-metadata
-    .abyss-capture-chip
-    > button.abyss-capture-chip-body,
-  .abyss-capture-surface
-    .abyss-capture-metadata
-    .abyss-capture-chip
-    > button.abyss-capture-chip-body:is(:hover, :focus, :focus-visible, :active, :disabled) {
-    min-block-size: 24px;
+    min-block-size: calc(var(--abyss-chip-target) + var(--size-4-2) - var(--size-2-1));
   }
 }
 
@@ -11285,8 +10915,6 @@ button.abyss-statistics-row-button:focus-visible {
 
 .abyss-calendar-weekday {
   text-align: center;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   padding-block: var(--size-4-1);
 }
 
@@ -11314,11 +10942,6 @@ button.abyss-calendar-date[aria-current='date'] .abyss-calendar-date-number {
   font-weight: var(--font-semibold);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-button.abyss-calendar-date[aria-pressed='true'] {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
 }
 
 .abyss-calendar-date:focus-visible {
@@ -11433,11 +11056,14 @@ button.abyss-calendar-date[aria-pressed='true'] {
 /* A 320px phone leaves 272px beside the rail; keep all eight controls on that row. */
 @container abyss-task-list (max-width: 20rem) {
   .abyss-cal-nav,
-  body.is-phone .abyss-panel-view .abyss-cal-nav {
+  body.is-phone .abyss-panel-view .abyss-cal-nav,
+  body.is-phone
+    :is(.abyss-layout--tasks, .abyss-statistics, .abyss-rule-surface)
+    .abyss-center-header {
     padding-inline: var(--size-4-1);
-    gap: var(--size-2-1);
   }
 
+  .abyss-cal-nav,
   .abyss-cal-nav-right {
     gap: var(--size-2-1);
   }
@@ -11455,21 +11081,46 @@ button.abyss-calendar-date[aria-pressed='true'] {
   }
 }
 
+/* Below 246px the buttons (190px), gaps (16px), search (32px) and padding (8px)
+   no longer fit. Wrap search first so the two pane buttons stay together. */
+@container abyss-task-list (width < 246px) {
+  .abyss-layout--tasks .abyss-center-search {
+    order: 1;
+  }
+}
+
 /* Tasks reuse the project board geometry and the ordinary task card content/actions. */
 .abyss-center-scroll.abyss-task-kanban {
   overflow-y: hidden;
   padding: var(--size-4-2);
 }
 
+.abyss-task-kanban--grouped {
+  gap: 5px;
+}
+
+.abyss-task-kanban-column.is-group-start {
+  /* The 5px column gap and this margin leave 23px between groups. */
+  margin-inline-start: 18px;
+}
+
 .abyss-task-kanban .abyss-task-card {
   margin: 0 0 var(--size-4-2);
+}
+
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-card {
   padding: 10px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
   background: var(--background-primary);
 }
 
-.abyss-task-kanban .abyss-task-card:is(.is-selected, .abyss-multi-selected, :focus-visible) {
+.abyss-canvas-draft .abyss-task-card.is-selected,
+.abyss-canvas:where(:not(.is-creating))
+  .abyss-canvas-node:is(.is-focused, .is-target)
+  .abyss-task-card,
+:is(.abyss-canvas:where(:not(.is-creating)), .abyss-task-kanban)
+  .abyss-task-card:is(.is-selected, .abyss-multi-selected, :focus-visible) {
   border-color: var(--interactive-accent);
   box-shadow: inset 0 0 0 1px var(--interactive-accent);
   background: var(--background-modifier-active-hover);
@@ -11479,28 +11130,36 @@ button.abyss-calendar-date[aria-pressed='true'] {
   container: abyss-task-list / inline-size;
 }
 
-.abyss-task-kanban .abyss-task-card-main-row {
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-card-main-row {
   min-width: 0;
 }
 
-.abyss-task-kanban .abyss-task-desc {
+:is(.abyss-canvas, .abyss-task-kanban) .abyss-task-desc {
   margin-top: var(--size-4-1);
   white-space: normal;
 }
 
-.abyss-task-kanban[data-description-lines='0'] .abyss-task-desc,
+:is(.abyss-canvas, .abyss-task-kanban, .abyss-task-timeline)[data-description-lines='0']
+  .abyss-task-desc,
+.abyss-canvas-quiet .abyss-task-meta-right,
+.abyss-task-timeline--hide-metadata .abyss-task-meta-right,
 .abyss-task-kanban--hide-metadata .abyss-task-meta-right {
   display: none;
 }
 
-.abyss-task-kanban:is([data-description-lines='1'], [data-description-lines='2']) .abyss-task-desc {
+:is(.abyss-canvas, .abyss-task-kanban, .abyss-task-timeline):is(
+    [data-description-lines='1'],
+    [data-description-lines='2']
+  )
+  .abyss-task-desc {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
 
-.abyss-task-kanban[data-description-lines='2'] .abyss-task-desc {
+:is(.abyss-canvas, .abyss-task-kanban, .abyss-task-timeline)[data-description-lines='2']
+  .abyss-task-desc {
   -webkit-line-clamp: 2;
 }
 
@@ -11527,29 +11186,12 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 @container abyss-panel-layout (max-width: 26rem) {
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-title {
+  .abyss-task-header .abyss-center-title {
     display: none;
   }
 
-  :is(.abyss-layout--tasks, .abyss-layout--project-dashboard) .abyss-center-search {
-    flex: 1 1 4rem;
-    min-inline-size: 0;
-  }
-
-  .abyss-task-collection-filters:not(:empty) {
-    order: 1;
-    flex: 0 0 100%;
-    flex-wrap: wrap;
-  }
-
-  .abyss-task-collection-filters .abyss-filter-chip {
-    max-inline-size: 100%;
-    box-sizing: border-box;
-  }
-
-  .abyss-task-collection-filters .abyss-filter-chip-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .abyss-task-header .abyss-center-search {
+    flex-basis: 4rem;
   }
 }
 
@@ -11589,6 +11231,7 @@ button.abyss-calendar-date[aria-pressed='true'] {
   left: 0;
   width: var(--abyss-project-timeline-summary-width);
   box-sizing: border-box;
+  border-top: 0;
 }
 
 .abyss-task-timeline .abyss-project-timeline-state {
@@ -11629,23 +11272,6 @@ button.abyss-calendar-date[aria-pressed='true'] {
   border-radius: var(--radius-s);
   pointer-events: auto;
   transform: translateY(-50%) rotate(45deg);
-}
-
-.abyss-task-timeline[data-description-lines='0'] .abyss-task-desc,
-.abyss-task-timeline--hide-metadata .abyss-task-meta-right {
-  display: none;
-}
-
-.abyss-task-timeline:is([data-description-lines='1'], [data-description-lines='2'])
-  .abyss-task-desc {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-
-.abyss-task-timeline[data-description-lines='2'] .abyss-task-desc {
-  -webkit-line-clamp: 2;
 }
 
 /* Kanban capture has no footer to supply the shared inline input's height. */
@@ -11887,9 +11513,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding: var(--size-4-1);
 }
 
-.abyss-command-toolbar [hidden],
 .abyss-command-phase[hidden],
-.abyss-command-phase [hidden] {
+:is(.abyss-command-toolbar, .abyss-command-phase) [hidden] {
   display: none;
 }
 
@@ -11899,16 +11524,10 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-command-phase,
-.abyss-command-content,
 .abyss-command-latest,
 .abyss-command-question {
   grid-column: 1 / -1;
   min-width: 0;
-}
-
-.abyss-command-phase,
-.abyss-command-latest,
-.abyss-command-question {
   color: var(--text-muted);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -11929,6 +11548,8 @@ button.abyss-calendar-date[aria-pressed='true'] {
 }
 
 .abyss-command-content {
+  grid-column: 1 / -1;
+  min-width: 0;
   container-type: inline-size;
   container-name: abyss-task-list;
   max-height: min(60vh, 32rem);
@@ -12092,10 +11713,6 @@ button.abyss-calendar-date[aria-pressed='true'] {
   padding-inline: var(--size-4-2);
 }
 
-.abyss-command-note-title:hover {
-  background: var(--background-modifier-hover);
-}
-
 .abyss-command-note-title:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
 }
@@ -12105,14 +11722,6 @@ button.abyss-calendar-date[aria-pressed='true'] {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   margin-block-end: var(--size-4-1);
-}
-
-.abyss-command-note-path {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .abyss-command-note-body {
@@ -12180,10 +11789,6 @@ button.abyss-calendar-date[aria-pressed='true'] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.abyss-popover button.abyss-command-history-select:is(:hover, [aria-current='true']) {
-  background: var(--background-modifier-hover);
 }
 
 .abyss-rule-surface,
@@ -12561,4 +12166,433 @@ button.abyss-rule-issue-button {
 .abyss-rule-recovery,
 .abyss-rule-chat [role='alert'] {
   color: var(--text-error);
+}
+
+/* Dependency canvas. The stage and shelf share ordinary mounted task cards. */
+.abyss-center-scroll.abyss-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+}
+
+.abyss-canvas-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  background-color: var(--background-primary);
+}
+
+.abyss-canvas-grid .abyss-canvas-stage:not(.is-overview) {
+  background-image:
+    linear-gradient(to right, var(--background-modifier-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--background-modifier-border) 1px, transparent 1px),
+    radial-gradient(var(--background-modifier-border) 0.7px, transparent 0.8px);
+}
+
+.abyss-canvas-plane {
+  position: absolute;
+  transform-origin: 0 0;
+}
+
+.abyss-canvas-lines {
+  position: absolute;
+  overflow: visible;
+  stroke: var(--text-muted);
+  fill: none;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.abyss-canvas-wire {
+  inset: 0;
+  z-index: 5;
+  stroke: var(--text-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.abyss-canvas-stage.is-overview {
+  cursor: zoom-in;
+}
+
+.abyss-canvas-overview-links {
+  stroke-width: 10;
+}
+
+.abyss-canvas-overview {
+  fill: var(--text-accent);
+  stroke: var(--text-muted);
+  stroke-linejoin: round;
+}
+
+.abyss-canvas-overview.is-blocked {
+  fill: var(--text-muted);
+}
+
+.abyss-canvas-overview.is-orphan {
+  fill: var(--text-faint);
+  stroke: var(--abyss-dependency-blocked-by);
+  stroke-width: 6;
+}
+
+.abyss-canvas-overview.is-done {
+  fill: var(--text-faint);
+}
+
+.abyss-canvas-lines .is-hot {
+  stroke-width: 3;
+}
+
+.abyss-canvas-lines :not(.abyss-canvas-overview).is-blocked {
+  stroke: var(--abyss-dependency-blocked-by);
+}
+
+.abyss-canvas-lines .is-ready {
+  stroke: var(--color-green);
+}
+
+.abyss-canvas-bridge {
+  stroke: var(--background-primary);
+  stroke-width: 6;
+}
+
+.abyss-canvas-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.abyss-canvas-draft,
+.abyss-canvas-node {
+  container: abyss-task-list / inline-size;
+  position: absolute;
+  cursor: grab;
+  touch-action: none;
+}
+
+.abyss-canvas-plane > :is(.abyss-canvas-node, .abyss-canvas-draft) {
+  translate: 0 -50%;
+}
+
+.abyss-canvas .abyss-task-card {
+  overflow: auto;
+  min-height: 64px;
+  cursor: inherit;
+}
+
+.abyss-canvas .abyss-task-title-row {
+  max-height: 4lh;
+  overflow: auto;
+}
+
+.abyss-canvas-rail .abyss-task-title-row {
+  max-height: 8lh;
+}
+
+.abyss-canvas .abyss-task-meta-right {
+  max-height: calc(2 * var(--abyss-task-card-title-line));
+  overflow: auto;
+}
+
+.abyss-canvas .has-description .abyss-task-meta-right {
+  max-height: var(--abyss-task-card-title-line);
+}
+
+.abyss-canvas-node.is-orphan .abyss-task-card,
+.abyss-canvas-ghost:is(.is-orphan, .is-invalid) {
+  border-color: var(--abyss-dependency-blocked-by);
+}
+
+.abyss-canvas-outside {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  color: var(--text-muted);
+}
+
+.abyss-canvas-warning {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
+  color: var(--text-faint);
+}
+
+.abyss-canvas-node.has-warning .abyss-task-card {
+  padding-right: 30px;
+}
+
+.abyss-canvas-warning svg {
+  width: 14px;
+  height: 14px;
+}
+
+.is-orphan .abyss-canvas-warning {
+  color: var(--abyss-dependency-blocked-by);
+}
+
+.abyss-canvas-node.is-moving {
+  opacity: 0.42;
+}
+
+.abyss-canvas-node.is-before .abyss-task-card {
+  border-left-width: 5px;
+}
+
+.abyss-canvas-node.is-after .abyss-task-card {
+  border-right-width: 5px;
+}
+
+.abyss-canvas-node.is-inside .abyss-task-card {
+  background: var(--background-modifier-active-hover);
+}
+
+.abyss-canvas[data-description-lines='full'] .abyss-task-desc {
+  max-height: 4.2em;
+  overflow: auto;
+}
+
+button.abyss-canvas-matches,
+.abyss-canvas-camera {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+button.abyss-canvas-matches {
+  right: 60px;
+}
+
+.abyss-canvas-camera button {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+}
+
+.abyss-canvas-camera button + button {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+button.abyss-canvas-add,
+.abyss-canvas-extra button {
+  position: absolute;
+  translate: -50% -50%;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border-radius: 50%;
+  opacity: 0.6;
+  z-index: 1;
+}
+
+.abyss-canvas .abyss-canvas-edge-add {
+  background: var(--background-primary);
+}
+
+button.abyss-canvas-add svg {
+  width: 13px;
+  height: 13px;
+}
+
+.abyss-canvas-extra button {
+  opacity: 0;
+}
+
+.abyss-canvas-pin {
+  left: 0;
+  top: 50%;
+  cursor: crosshair;
+}
+
+.abyss-canvas-pin[data-pin='out'] {
+  left: 100%;
+}
+
+.abyss-canvas-remove {
+  top: 0;
+  left: 100%;
+}
+
+.abyss-canvas-node:is(:hover, :focus-within) .abyss-canvas-extra button,
+button.abyss-canvas-add:is(:hover, :focus-visible, .is-target) {
+  opacity: 1;
+  color: var(--text-accent);
+  background: var(--background-secondary);
+}
+
+button.abyss-calendar-date[aria-pressed='true'],
+button.abyss-canvas-add.is-target {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.abyss-canvas-tray {
+  position: relative;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  padding: var(--size-2-1) var(--size-4-2) var(--size-2-3);
+}
+
+.abyss-canvas-bar {
+  display: flex;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.abyss-canvas-resize {
+  position: absolute;
+  inset: -8px 0 auto;
+  z-index: 2;
+  height: 2px;
+  box-sizing: content-box;
+  padding: var(--size-2-3) 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.abyss-canvas-resize:is(:hover, :focus-visible, :active) {
+  background: var(--interactive-accent) content-box;
+}
+
+.abyss-canvas-node.is-match .abyss-task-card {
+  box-shadow: inset 0 0 0 2px var(--text-warning);
+}
+
+.abyss-canvas-overview.is-match {
+  fill: var(--text-warning);
+  stroke: var(--text-warning);
+}
+
+.abyss-canvas-strip {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.abyss-canvas-rail {
+  display: grid;
+  row-gap: var(--size-4-2);
+  align-items: start;
+  min-height: 64px;
+}
+
+.abyss-canvas-rail .abyss-canvas-node {
+  grid-column: 1;
+  position: relative;
+  touch-action: auto;
+  user-select: none;
+}
+
+.abyss-canvas-ghost {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  padding: 7px var(--size-4-3);
+  border: 1px solid var(--interactive-accent);
+  border-radius: 6px;
+  max-width: 230px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Keep the projected layer clipped when Android scrolls the tray. */
+body.is-android .abyss-canvas-stage {
+  transform: translateZ(0);
+}
+
+@media (pointer: coarse) {
+  .abyss-canvas-camera button {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Keep the tap area wider than the visible plus. */
+  .abyss-canvas-add::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  :not(.is-selected) + .abyss-canvas-extra .abyss-canvas-remove {
+    visibility: hidden;
+  }
+
+  .abyss-canvas-extra .abyss-canvas-remove {
+    opacity: 1;
+  }
+
+  /* Android redirects taps near a small tag to its filter action. */
+  .abyss-canvas-node .abyss-task-tag {
+    pointer-events: none;
+  }
+
+  .abyss-canvas-bar button {
+    min-width: 40px;
+    min-height: 36px;
+  }
+
+  .abyss-canvas-plane button.abyss-canvas-pin {
+    opacity: 1;
+    padding: var(--size-4-2);
+    background: var(--background-primary);
+  }
+}
+
+@media (pointer: coarse) and (height <= 540px) and (width >= 580px) {
+  .abyss-center-scroll.abyss-canvas {
+    flex-direction: row;
+  }
+
+  .abyss-canvas-tray {
+    width: min(44%, 258px);
+    overflow: auto;
+    border-top: 0;
+    border-left: 1px solid var(--background-modifier-border);
+  }
+
+  .abyss-canvas-camera {
+    top: 1px;
+    right: 4px;
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+  }
+
+  .abyss-canvas-camera button {
+    width: 32px;
+    height: 30px;
+    min-height: 0;
+    flex-shrink: 1;
+  }
+}
+
+.abyss-canvas-prompt {
+  position: absolute;
+  z-index: 4;
+  padding: var(--size-2-3);
+  background: var(--background-primary);
+  border: 1px solid var(--interactive-accent);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s, none);
+}
+
+:is(.abyss-canvas-draft, .abyss-canvas-prompt) input {
+  width: 100%;
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
 }

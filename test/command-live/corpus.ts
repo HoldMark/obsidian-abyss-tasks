@@ -1,5 +1,6 @@
 import { expectDefined } from '../helpers';
 import { bilingualCases } from './bilingual';
+import { dependencyCases } from './dependencyCases';
 import { files, tree } from './fixtures';
 import { followupCases } from './followupCases';
 import { freshQualificationCases } from './freshQualificationCases';
@@ -23,6 +24,7 @@ export interface EvalCase {
   split: 'development' | 'held-out';
   bilingual?: { pair: string; language: 'en' | 'ru' };
   profile?: 'project' | 'owner';
+  selection?: { path: string; lines: readonly number[] };
   behavior?: {
     taskPrefix: string;
     inbox: { mode: 'untagged' | 'tag' | 'both'; tag: string; removeTagOnAssign: boolean };
@@ -2461,6 +2463,7 @@ export const corpus = [
   ...freshQualificationCases,
   freshSourceCommentCase,
   ...r9QualificationCases,
+  ...dependencyCases,
 ];
 export function selectCases(selection: string): readonly EvalCase[] {
   if (selection === 'all') return corpus;

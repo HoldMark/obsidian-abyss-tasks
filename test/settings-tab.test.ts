@@ -92,6 +92,15 @@ describe('CalendarSettingsTab sections', () => {
     ).toContain('Task prefix');
   });
 
+  it('keeps recognition chips compact and equally sized with or without a remove button', () => {
+    expectDeclaration(declarationsFor('.abyss-languages'), 'flex-wrap', 'wrap');
+    const chip = declarationsFor('.abyss-language-chip');
+    expectDeclaration(chip, 'font-size', 'var(--font-ui-smaller)');
+    expectDeclaration(chip, 'flex', '0 0 7em');
+    expectDeclaration(chip, 'block-size', 'max(var(--size-4-6), 2em)');
+    expectDeclaration(chip, 'justify-content', 'center');
+  });
+
   it('uses compact theme-native settings card geometry', () => {
     const header = declarationsFor(
       '.modal.mod-settings .abyss-settings-section > button.abyss-settings-section-header',

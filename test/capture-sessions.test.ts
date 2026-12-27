@@ -55,6 +55,39 @@ afterEach(() => {
 });
 
 describe('capture session cancellation', () => {
+  it.each(['unknown', 'unchanged'] as const)(
+    'offers a Canvas retry only after a definite rejection (%s)',
+    async (contentState) => {
+      const feedback =
+        vi.fn<(result: TaskCommandResult, description: { message: string }) => void>();
+      const captures = new CaptureSessions({
+        state: new AppState(),
+        settings: DEFAULT_SETTINGS,
+        application: null,
+        listNodes: () => [],
+        onCreationResult: feedback,
+        root: () => activeDocument.body,
+      });
+      const value = await captures.createCanvasTask('Draft', new AbortController().signal, {
+        label: 'Work',
+        context: { type: 'list', selection: 'inbox' },
+        markdownPrefix: '',
+        markdownSuffixes: [],
+        session: {
+          type: 'ready',
+          destination: { filePath: 'Work.md', insertion: { type: 'append' } },
+          preview: () => ({ type: 'unavailable', cause: 'preview-capability' }),
+          execute: async () => ({ type: 'io-error', cause: 'process-error', contentState }),
+        },
+      });
+      expect(feedback).toHaveBeenCalledOnce();
+      if (contentState === 'unknown') {
+        expect(feedback.mock.calls[0]?.[1].message).toContain('Work.md');
+        expect(value).toBeUndefined();
+      } else expect(value).toBeNull();
+    },
+  );
+
   it('keeps a cancelled late destination resolution inert without mounting, focusing or executing', async () => {
     const state = new AppState();
     const pending = deferred<TaskCreateSession>();
@@ -745,17 +778,20 @@ it.each(
       const target = scenario === 'other-panel' ? outside : next;
       if (scenario === 'unfocused-input') next.focus();
       const pointer = calendarPointerEvent(scenario, press);
+      // jsdom can already have a focus frame pending before the intent timer starts.
+      const beforePress = vi.getTimerCount();
       target.dispatchEvent(pointer);
       if (scenario === 'consumed') {
         input().dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
         expect(execute).not.toHaveBeenCalled();
       } else if (scenario === 'expired') await vi.runAllTimersAsync();
       else if (scenario === 'unmounted') {
+        expect(vi.getTimerCount()).toBe(beforePress + 1);
         const oldInput = input();
         captures.unmountActiveCapture();
         next.dispatchEvent(new MouseEvent(press, { bubbles: true }));
         oldInput.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
-        expect(vi.getTimerCount()).toBe(0);
+        expect(vi.getTimerCount()).toBe(beforePress);
         expect(execute).not.toHaveBeenCalled();
         captures.remountActiveCapture();
       } else if (['outside-pointerdown', 'outside-mousedown'].includes(scenario))
@@ -780,6 +816,8 @@ it.each(
       );
     } finally {
       captures.cancelActiveCapture();
+      // Removing a focused field schedules a jsdom rendering frame.
+      await vi.advanceTimersByTimeAsync(1000 / 60);
       expect(vi.getTimerCount()).toBe(0);
       expect(removedListeners).toHaveBeenCalledWith('mousedown', expect.any(Function), true);
       expect(removedListeners).toHaveBeenCalledWith('mouseup', expect.any(Function), true);

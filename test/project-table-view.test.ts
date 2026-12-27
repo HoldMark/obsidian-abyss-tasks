@@ -35,6 +35,7 @@ import {
 import type { Project } from '../src/projects/types';
 import { DEFAULT_SETTINGS } from '../src/settings/defaults';
 import type { CalendarSettings } from '../src/settings/types';
+import { cssRuleContaining, cssValue } from './cssHelpers';
 import {
   createAppWithFiles,
   dispatchImeKey,
@@ -43,6 +44,7 @@ import {
   freshContainer,
   loadPluginStyles,
 } from './helpers';
+import { expandCompoundSelectorLists } from './support/expandedCss';
 import { useProjectTableViewport } from './support/projectTableViewport';
 import { projectTimelineBounds } from './support/projectTimelineGeometry';
 
@@ -1963,7 +1965,7 @@ describe('ProjectsTableView', () => {
     expect(updatedBar.hasAttribute('aria-label')).toBe(false);
     const descriptionId = expectDefined(updatedBar.getAttribute('aria-describedby'));
     expect(expectDefined(activeDocument.getElementById(descriptionId)).textContent).toContain(
-      'Arrow keys move. Shift plus Arrow adjusts End.',
+      'Arrow keys move. Shift plus arrow adjusts end.',
     );
     expect(activeDocument.activeElement).toBe(updatedBar);
     expect(history.canUndo).toBe(true);
@@ -2160,13 +2162,13 @@ describe('ProjectsTableView', () => {
     [
       'unexpected',
       new Error('disk stopped'),
-      'Could not update project Timeline dates: disk stopped',
+      'Could not update project timeline dates: disk stopped',
       'cause',
     ],
     [
       'partial',
       { applied: [], failed: [{ path: 'Projects/A.md', message: 'source changed' }] },
-      'Could not update project Timeline dates: 0 updated; 1 failed: source changed',
+      'Could not update project timeline dates: 0 updated; 1 failed: source changed',
       'result',
     ],
   ] as const)(
@@ -2189,7 +2191,7 @@ describe('ProjectsTableView', () => {
       expect(noticeSpy.mock.calls[0]?.[0]).toBe(message);
       // An unexpected error is the cause; a partial edit result is logged whole.
       expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-        '[abyss-tasks] Could not update project Timeline dates',
+        '[abyss-tasks] Could not update project timeline dates',
         { [key]: failure },
       );
     },
@@ -2710,6 +2712,7 @@ describe('ProjectsTableView', () => {
     expect(group.querySelectorAll('.abyss-status-dot')).toHaveLength(1);
     expect(group.querySelector('.is-dot')).toBeNull();
     expect(group.querySelector('.abyss-projects-group-label')?.textContent).toBe('Mina');
+    expect(group.querySelector('.abyss-projects-group-count')?.textContent).toBe('• 1');
   });
 
   it('uses an explicit preset display name for a grouped link value', async () => {
@@ -3121,14 +3124,16 @@ describe('ProjectsTableView', () => {
   });
 
   it('reveals native tag remove controls on pointer and keyboard focus', async () => {
-    const styles = await loadPluginStyles();
-
-    expect(styles).toMatch(
-      /\.abyss-projects-table\s+\.abyss-project-table-tag-value:hover\s+\.abyss-project-table-value-remove/u,
-    );
-    expect(styles).toMatch(
-      /\.abyss-projects-table\s+\.abyss-project-table-tag-value:focus-within\s+\.abyss-project-table-value-remove/u,
-    );
+    // The first pass expands the hosts. Expand the interaction states as well.
+    const styles = expandCompoundSelectorLists(await loadPluginStyles());
+    for (const host of ['.abyss-projects-table', '.abyss-project-dashboard-properties']) {
+      for (const state of [':hover', ':focus-within']) {
+        const rule = cssRuleContaining(styles, [
+          `${host} .abyss-project-table-tag-value${state} .abyss-project-table-value-remove`,
+        ]);
+        expect(cssValue(rule, 'opacity')).toBe('1');
+      }
+    }
   });
 
   it('removes a scalar tag through the guarded list mutation', async () => {

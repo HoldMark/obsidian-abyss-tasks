@@ -1,4 +1,5 @@
 import { DropdownComponent, SuggestModal, type App } from 'obsidian';
+import { messagesVersion, uiFragment, uiText } from '../../languages/messages';
 import type { StatusGroup } from '../../projects/status';
 import {
   STATISTICS_VIEWS,
@@ -22,17 +23,17 @@ export type StatisticsChoices = Pick<
   | 'cohortsExpanded'
   | 'projectStatus'
 >;
-const PERIODS: ReadonlyArray<readonly [StatisticsPeriod, string]> = [
-  ['today', 'Today'],
-  ['week', 'This week'],
-  ['7d', 'Last 7 days'],
-  ['month', 'This month'],
-  ['30d', 'Last 30 days'],
-  ['90d', 'Last 90 days'],
-  ['year', 'This year'],
-  ['6m', 'Last 6 months'],
-  ['12m', 'Last 12 months'],
-  ['all', 'All time'],
+const periods = (): ReadonlyArray<readonly [StatisticsPeriod, string]> => [
+  ['today', uiText('today')],
+  ['week', uiText('thisWeek')],
+  ['7d', uiText('last7Days')],
+  ['month', uiText('thisMonth')],
+  ['30d', uiText('last30Days')],
+  ['90d', uiText('last90Days')],
+  ['year', uiText('thisYear')],
+  ['6m', uiText('last6Months')],
+  ['12m', uiText('last12Months')],
+  ['all', uiText('allTime')],
 ];
 export function statisticsButton(
   host: HTMLElement,
@@ -57,6 +58,8 @@ export function restoreStatisticsControlFocus(host: HTMLElement, focused: Elemen
 export class StatisticsControls {
   private document_abyssPrivate: Document | undefined;
   private closing_abyssPrivate = false;
+  private languageVersion_abyssPrivate = -1;
+  private period_abyssPrivate: { dropdown: DropdownComponent; language: number } | undefined;
   private dataset_abyssPrivate: StatisticsDataset | undefined;
   private inventory_abyssPrivate: Array<readonly [StatisticsScope, string, string]> = [];
   private picker_abyssPrivate: ScopePicker | undefined;
@@ -70,18 +73,31 @@ export class StatisticsControls {
   render(host: HTMLElement, choices: StatisticsChoices): void {
     this.document_abyssPrivate = host.ownerDocument;
     this.closing_abyssPrivate = false;
-    const focused = host.querySelector(':focus');
+    if (choices.view === 'aging' || choices.view === 'dependencies') {
+      this.period_abyssPrivate = undefined;
+      host.empty();
+      return;
+    }
+    // Replacing a focused select dismisses Android's open picker, even if focus is restored.
+    const current = this.period_abyssPrivate;
+    const language = messagesVersion();
+    if (current?.language === language && host.contains(current.dropdown.selectEl)) {
+      if (current.dropdown.selectEl.value !== choices.period)
+        current.dropdown.setValue(choices.period);
+      return;
+    }
+    const focused = host.querySelector(':focus') !== null;
     host.empty();
-    if (choices.view !== 'aging' && choices.view !== 'dependencies')
-      this.select_abyssPrivate(host, 'Period', PERIODS, {
-        value: choices.period,
-        change: (value) => {
-          const period = PERIODS.find(([key]) => key === value)?.[0];
-          if (period !== undefined)
-            this.change_abyssPrivate({ period, page: undefined, weekStart: undefined });
-        },
-      });
-    restoreStatisticsControlFocus(host, focused);
+    const dropdown = this.select_abyssPrivate(host, uiText('period'), periods(), {
+      value: choices.period,
+      change: (value) => {
+        const period = periods().find(([key]) => key === value)?.[0];
+        if (period !== undefined)
+          this.change_abyssPrivate({ period, page: undefined, weekStart: undefined });
+      },
+    });
+    this.period_abyssPrivate = { dropdown, language };
+    if (focused) dropdown.selectEl.focus({ preventScroll: true });
   }
   renderProjectStatus(
     host: HTMLElement,
@@ -90,13 +106,13 @@ export class StatisticsControls {
   ): void {
     if (STATISTICS_VIEWS.find((view) => view.id === choices.view)?.family !== 'Projects') return;
     const options: Array<readonly [string, string]> = [
-      ['', 'All project statuses'],
+      ['', uiText('allProjectStatuses')],
       ...groups.map(({ key, label }) => [key, label] as const),
     ];
     const selected = choices.projectStatus;
     if (selected !== undefined && !groups.some(({ key }) => key === selected))
-      options.push([selected, 'Selected status (unavailable)']);
-    this.select_abyssPrivate(host, 'Project status', options, {
+      options.push([selected, uiText('selectedStatusUnavailable')]);
+    this.select_abyssPrivate(host, uiText('projectStatus'), options, {
       value: selected ?? '',
       change: (value) => {
         this.change_abyssPrivate({
@@ -112,18 +128,21 @@ export class StatisticsControls {
     label: string,
     options: ReadonlyArray<readonly [string, string]>,
     selected: { value: string; change: (value: string) => void },
-  ): void {
+  ): DropdownComponent {
     const wrapper = host.createEl('label');
     const dropdown = new DropdownComponent(wrapper);
     dropdown.selectEl.setAttribute('aria-label', label);
     for (const [key, title] of options) dropdown.addOption(key, title);
     dropdown.setValue(selected.value).onChange(selected.change);
+    return dropdown;
   }
   async prepare(dataset: StatisticsDataset, work: StatisticsWork): Promise<void> {
-    if (this.dataset_abyssPrivate === dataset) return;
+    const version = messagesVersion();
+    if (this.dataset_abyssPrivate === dataset && this.languageVersion_abyssPrivate === version)
+      return;
     const budget = new WorkBudget(work);
     const scopes: Array<readonly [StatisticsScope, string, string]> = [
-      [{ type: 'all' }, 'Entire vault', 'entire vault'],
+      [{ type: 'all' }, uiText('entireVault'), uiFragment('entireVaultLabel')],
     ];
     await this.projects_abyssPrivate(scopes, dataset, budget);
     const tags = new Set<string>();
@@ -141,12 +160,16 @@ export class StatisticsControls {
     for (const priority of ['A', 'B', 'C', 'D', 'E', 'F'] as const)
       scopes.push([
         { type: 'priority', priority },
-        `Priority ${priority}`,
-        `priority ${priority.toLowerCase()}`,
+        uiText('priorityValue', { priority }),
+        uiText('priorityValue', { priority }).toLowerCase(),
       ]);
     scopes.push(
-      [{ type: 'unassigned' }, 'No project', 'no project'],
-      [{ type: 'archive' }, 'Unknown project · archive', 'unknown project archive'],
+      [{ type: 'unassigned' }, uiText('noProject'), uiFragment('noProjectLabel')],
+      [
+        { type: 'archive' },
+        uiText('unknownProjectArchive'),
+        uiFragment('unknownProjectArchiveLabel'),
+      ],
     );
     const labels = new Map<string, string>();
     for (const [scope, label] of scopes) {
@@ -155,6 +178,7 @@ export class StatisticsControls {
     }
     budget.check();
     this.labels_abyssPrivate = labels;
+    this.languageVersion_abyssPrivate = version;
     this.dataset_abyssPrivate = dataset;
     this.inventory_abyssPrivate = scopes;
     this.picker_abyssPrivate?.updateInventory(scopes);
@@ -185,17 +209,17 @@ export class StatisticsControls {
     if (label !== undefined) return label;
     switch (scope.type) {
       case 'project':
-        return `${scope.path} · unavailable`;
+        return uiText('valueUnavailable', { path: scope.path });
       case 'tag':
-        return `#${scope.tag} · no matches`;
+        return uiText('valueNoMatches', { tag: scope.tag });
       case 'priority':
-        return `Priority ${scope.priority}`;
+        return uiText('priorityValue', { priority: scope.priority });
       case 'unassigned':
-        return 'No project';
+        return uiText('noProject');
       case 'archive':
-        return 'Unknown project · archive';
+        return uiText('unknownProjectArchive');
       case 'all':
-        return 'Entire vault';
+        return uiText('entireVault');
     }
   }
   openScope(scope: StatisticsScope): void {
@@ -206,7 +230,8 @@ export class StatisticsControls {
     const returnTarget = this.document_abyssPrivate?.activeElement as HTMLElement | null;
     const sidebar = returnTarget?.closest('.abyss-left');
     const restore = (): void => {
-      const current = sidebar?.querySelector<HTMLElement>('[aria-label="Scope"]') ?? returnTarget;
+      const current =
+        sidebar?.querySelector<HTMLElement>('[data-statistics-scope]') ?? returnTarget;
       if (!this.closing_abyssPrivate && current?.isConnected === true)
         current.focus({ preventScroll: true });
     };
@@ -245,7 +270,7 @@ export class StatisticsControls {
       () => {
         if (this.groupPicker_abyssPrivate !== picker) return;
         this.groupPicker_abyssPrivate = undefined;
-        const current = root?.querySelector<HTMLElement>('[aria-label="Find group"]') ?? target;
+        const current = root?.querySelector<HTMLElement>('[data-find-group]') ?? target;
         if (!this.closing_abyssPrivate && current?.isConnected === true)
           current.focus({ preventScroll: true });
       },
@@ -255,6 +280,7 @@ export class StatisticsControls {
   }
   destroy(): void {
     this.closing_abyssPrivate = true;
+    this.period_abyssPrivate = undefined;
     this.picker_abyssPrivate?.close();
     this.picker_abyssPrivate = undefined;
     this.groupPicker_abyssPrivate?.close();
@@ -286,14 +312,14 @@ class ScopePicker extends SuggestModal<ScopeOption> {
     this.limit = 50;
     const categories = this.modalEl.createDiv({
       cls: 'abyss-statistics-scope-tabs',
-      attr: { role: 'group', 'aria-label': 'Scope type' },
+      attr: { role: 'group', 'aria-label': uiText('scopeType') },
     });
     this.modalEl.prepend(categories);
     for (const [key, label] of [
-      ['all', 'All'],
-      ['project', 'Projects'],
-      ['tag', 'Tags'],
-      ['priority', 'Priority'],
+      ['all', uiText('all')],
+      ['project', uiText('projects')],
+      ['tag', uiText('tags')],
+      ['priority', uiText('priority')],
     ] as const) {
       const button = statisticsButton(categories, label, () => {
         this.category_abyssPrivate = key;
@@ -308,10 +334,10 @@ class ScopePicker extends SuggestModal<ScopeOption> {
   private updateCategory_abyssPrivate(categories: HTMLElement): void {
     const category = this.category_abyssPrivate;
     const placeholders = {
-      all: 'Search projects, tags or priority',
-      project: 'Search projects',
-      tag: 'Search tags',
-      priority: 'Search priority',
+      all: uiText('searchProjectsTagsOrPriority'),
+      project: uiText('searchProjects'),
+      tag: uiText('searchTags'),
+      priority: uiText('searchPriority'),
     };
     this.setPlaceholder(placeholders[category]);
     for (const button of categories.querySelectorAll('button'))
@@ -368,7 +394,7 @@ class GroupPicker extends SuggestModal<FocusAction> {
     super(app);
     this.modalEl.addClass('abyss-scroll-surface', 'abyss-scroll-root');
     this.limit = 50;
-    this.setPlaceholder('Find group by name, path, tag or priority');
+    this.setPlaceholder(uiText('findGroupByNamePathTagOr'));
   }
   updateInventory(groups: readonly FocusAction[]): void {
     this.groups_abyssPrivate = groups;

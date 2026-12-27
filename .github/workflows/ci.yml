@@ -6,40 +6,104 @@ on:
   pull_request:
     branches: ['**']
 
+# Never group master pushes together. Tagging waits for that exact successful CI run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify
+  shard:
+    name: Vitest
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         # The supported toolchain requires Node ^22.22.3 / ^24.15.0 / >=26.
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
-        node-version: [22.x, 24.x]
+        node-version: &runtimes [22.x, 24.x]
+        shard: [1, 2]
 
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           # Compare the complete push/PR, including commits before a final version bump.
           fetch-depth: 0
-      - name: Install pnpm
+      - &pnpm
+        name: Install pnpm
         uses: pnpm/action-setup@v6
-      - name: Use Node.js ${{ matrix.node-version }}
+      - &node
+        name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
+      # Only the audit job saves a cold store. Parallel jobs just restore the same key.
+      - &pnpm-store
+        name: Locate pnpm store
+        id: store
+        run: |
+          store=$(pnpm store path --silent)
+          echo "path=$store" >> "$GITHUB_OUTPUT"
+      - &restore-store
+        uses: actions/cache/restore@v6
+        with: &store-cache
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - &install
+        run: pnpm install --frozen-lockfile
+      - name: Run test shard
+        id: verification
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          VITEST_SHARD: ${{ matrix.shard }}
+        run: pnpm run ci --shard
+      - uses: actions/upload-artifact@v7
+        if: steps.verification.outputs.mode == 'full'
+        with:
+          name: vitest-${{ matrix.node-version }}-${{ matrix.shard }}
+          path: docs/vitest-blobs/${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+    outputs:
+      mode: ${{ steps.verification.outputs.mode }}
+
+  runtime:
+    name: Runtime
+    needs: shard
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: *runtimes
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *pnpm-store
+      - *restore-store
+      - *install
+      - uses: actions/download-artifact@v8
+        if: needs.shard.outputs.mode == 'full'
+        with:
+          pattern: vitest-${{ matrix.node-version }}-*
+          path: docs/vitest-blobs
+          merge-multiple: true
+      # Vitest accepts a single blob even if the second one is missing.
+      - name: Require both reports
+        if: needs.shard.outputs.mode == 'full'
+        run: |
+          test -s docs/vitest-blobs/1.json
+          test -s docs/vitest-blobs/2.json
       - name: Verify changed content
         id: verification
         env:
-          # Type-aware ESLint checks the plugin, native tooling, and tests in one process.
           NODE_OPTIONS: --max-old-space-size=6144
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run ci
+        run: pnpm run ci --runtime
       - name: Obsidian community preflight
         if: matrix.node-version == '24.x'
         uses: obsidianmd/obsidian-workflows@8167caed39664214d82c86fdfa32e06d8d55f61d # v1
@@ -52,6 +116,78 @@ jobs:
           lint: 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  shared:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *pnpm
+      - &node24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - *pnpm-store
+      - *restore-store
+      - *install
+      - run: pnpm run ci --shared
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *pnpm
+      - *node24
+      - *pnpm-store
+      - *restore-store
+      - *install
+      - run: pnpm run ci --lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+      - name: Use Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - *pnpm-store
+      - uses: actions/cache@v6
+        with: *store-cache
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Audit installed dependency graph
+        run: pnpm audit:dependencies
+
+  # Preserve the existing required Verify contexts. A failing shared check must block both.
+  verify:
+    name: Verify
+    needs: [runtime, shared, lint, shard, dependency-audit]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: *runtimes
+    steps:
+      - name: Require all verification jobs
+        env:
+          PASSED: >-
+            ${{ needs.runtime.result == 'success' &&
+                needs.shared.result == 'success' &&
+                needs.lint.result == 'success' &&
+                needs.shard.result == 'success' &&
+                needs.dependency-audit.result == 'success' }}
+        run: test "$PASSED" = true
 
   commit-messages:
     name: Commit messages

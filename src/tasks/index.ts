@@ -13,6 +13,11 @@ export type {
   TaskSearchEligibilityRequest,
   TimeTrackingQueryApi,
 } from './application/TaskApplicationApi';
+export {
+  editTaskDependencies,
+  type TaskDependencyEdit,
+  type TaskDependencyEditResult,
+} from './application/taskDependencyEdits';
 export type {
   TaskStatisticsSnapshot,
   TaskStatisticsSource,
@@ -208,6 +213,7 @@ export type {
   TaskCreatePreview,
   TaskInputReference,
 } from './domain/taskInputTypes';
+export type { TaskInputLanguages } from './infrastructure/input/languageRegistry';
 
 export type { TaskInputRecurrenceCandidate } from './domain/recurrenceInputTypes';
 

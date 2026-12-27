@@ -1,6 +1,7 @@
 // @vitest-environment node
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { chronoLocales } from '../src/tasks/infrastructure/input/languageRegistry';
 import { SOURCE_WALK_TIMEOUT_MS } from './support/timeouts';
 
 const ROOT = ts.sys.resolvePath(`${import.meta.dirname}/..`);
@@ -33,11 +34,17 @@ interface AllowedWriter {
     | 'project metadata'
     | 'vault-wide tag rename'
     | 'command history persistence'
+    | 'locale cache persistence'
     | 'rule definition persistence';
   readonly reason: string;
 }
 
 const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
+  'src/languages/ObsidianLocaleStorage.ts#ObsidianLocaleStorage.replace#process#1': {
+    mutation: 'locale cache persistence',
+    reason:
+      'Compare the previous locale cache before replacing a validated pack or attempt marker.',
+  },
   'src/rules/ObsidianRuleStorage.ts#ObsidianRuleStorage.replace#process#1': {
     mutation: 'rule definition persistence',
     reason: 'Compares previous bytes inside one transaction on the plugin-owned rules.json only.',
@@ -101,6 +108,7 @@ const ALLOWED_WRITER_CALLS: Record<string, AllowedWriter> = {
 };
 
 const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
+  editTaskDependencies: ['src/panels/task-collection/canvasCommands.ts'],
   taskNodeAtSourcePath: ['src/rules/RuleTaskWriter.ts'],
   TaskCheckedMutationApi: ['src/rules/RuleTaskWriter.ts'],
   taskNodeRootRef: ['src/integrations/taskContentCopies.ts'],
@@ -183,6 +191,7 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   ],
   TaskInputState: ['src/ui/taskCapture/TaskCaptureController.ts'],
   taskInputReference: ['src/main.ts'],
+  TaskInputLanguages: ['src/main.ts'],
   TaskInputServices: [
     'src/main.ts',
     'src/views/PanelView.ts',
@@ -315,8 +324,8 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
   matchesInboxPolicy: ['src/integrations/taskSearchApi.ts'],
   resolveInboxCreationPolicy: ['src/ui/taskCapture/CaptureTargetResolver.ts'],
   sameTag: ['src/ui/taskCapture/CaptureMetadataRow.ts', 'src/integrations/validation.ts'],
-  isSingleLineText: ['src/ai/commandProjects.ts'],
-  isValidTaskDescription: ['src/ai/commandProjects.ts'],
+  isSingleLineText: ['src/apiClient/projects.ts'],
+  isValidTaskDescription: ['src/apiClient/projects.ts'],
   normalizeTaskTagInput: [
     'src/integrations/validation.ts',
     'src/settings/SettingsTab.ts',
@@ -439,7 +448,10 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/statistics/statisticsDataset.ts',
     'src/panels/statistics/StatisticsMode.ts',
   ],
+  TaskDependencyEdit: ['src/integrations/taskDependencies.ts'],
+  TaskDependencyEditResult: ['src/integrations/taskDependencies.ts'],
   TaskDependencyQueryApi: [
+    'src/integrations/taskDependencies.ts',
     'src/main.ts',
     'src/panels/right/InspectorDependencies.ts',
     'src/ui/TaskDependencySearchProvider.ts',
@@ -513,8 +525,8 @@ const PUBLIC_TASK_EXPORT_CONSUMERS: Record<string, readonly string[]> = {
     'src/panels/RightPanel.ts',
   ],
   parseRecurrenceRule: ['src/ui/recurrence/RecurrenceEditor.ts', 'src/views/PanelView.ts'],
-  recentTrackingWindow: ['src/main.ts', 'src/ui/timeTracking/RailTrackingWidget.ts'],
-  resumeTarget: ['src/main.ts', 'src/ui/timeTracking/RailTrackingWidget.ts'],
+  recentTrackingWindow: ['src/ui/timeTracking/RailTrackingWidget.ts'],
+  resumeTarget: ['src/ui/timeTracking/RailTrackingWidget.ts'],
   sameTaskTreeExceptDependencies: ['src/ui/taskSelection.ts'],
   sameTaskTreeExceptTimeEntries: ['src/ui/taskSelection.ts'],
   dependencySubtaskChild: ['src/ui/ownedTaskSelection.ts'],
@@ -556,6 +568,7 @@ const PUBLIC_INTERFACE_MEMBER_CONSUMERS: Record<string, string | readonly string
     'src/panels/CenterPanel.ts',
     'src/panels/calendar/calendarCommands.ts',
   ],
+  'TaskApplicationApi.editDependencies': 'src/views/PanelView.ts',
   'TaskApplicationApi.planArchive': 'src/panels/center/TaskCommands.ts',
   'TaskApplicationApi.queries': 'src/ui/TaskMoveRecoveryModal.ts',
   'TaskQueryApi.forCalendarProjection': 'src/panels/calendar/calendarContent.ts',
@@ -601,6 +614,7 @@ const PUBLIC_INTERFACE_MEMBER_CONSUMERS: Record<string, string | readonly string
     'src/panels/RightPanel.ts',
     'src/panels/right/InspectorDependencies.ts',
   ],
+  'TaskDependencyQueryApi.dependencyLinks': 'src/panels/task-collection/canvasProjection.ts',
   'TaskDependencyQueryApi.dependencySummary': 'src/panels/CenterPanel.ts',
   'TaskDependencyQueryApi.dependencyEligibility': 'src/panels/right/InspectorDependencies.ts',
 };
@@ -772,16 +786,14 @@ function importsFromSyntax(module: ts.SourceFile): ImportRecord[] {
   return result;
 }
 
-const CHRONO_INPUT_ADAPTER = 'src/tasks/infrastructure/input/ChronoTaskInputRecognizer.ts';
+const CHRONO_INPUT_ADAPTER = 'src/tasks/infrastructure/input/languageRegistry.ts';
+const chronoImports = chronoLocales.map((id) => `chrono-node/${id}`);
 function chronoImportViolationsFor(path: string, records: readonly ImportRecord[]): string[] {
   return records
     .filter(
       ({ specifier }) =>
         (specifier === 'chrono-node' || specifier.startsWith('chrono-node/')) &&
-        !(
-          path === CHRONO_INPUT_ADAPTER &&
-          (specifier === 'chrono-node/en' || specifier === 'chrono-node/ru')
-        ),
+        !(path === CHRONO_INPUT_ADAPTER && chronoImports.includes(specifier)),
     )
     .map(({ specifier }) => `${path} -> ${specifier}`);
 }
@@ -1359,7 +1371,13 @@ describe('task architecture boundaries', () => {
           return chronoImportViolationsFor(path, imports(path));
         }),
       ).toEqual([]);
-      for (const locale of ['chrono-node/en', 'chrono-node/ru']) {
+      expect(
+        imports(CHRONO_INPUT_ADAPTER)
+          .map(({ specifier }) => specifier)
+          .filter((value) => value.startsWith('chrono-node/'))
+          .sort((a, b) => a.localeCompare(b)),
+      ).toEqual([...chronoImports].sort((a, b) => a.localeCompare(b)));
+      for (const locale of chronoImports) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${locale}';`),
         );
@@ -1368,7 +1386,14 @@ describe('task architecture boundaries', () => {
           `src/tasks/domain/taskInputState.ts -> ${locale}`,
         ]);
       }
-      for (const specifier of ['chrono-node', 'chrono-node/ja', 'chrono-node/en/parsers']) {
+      for (const specifier of [
+        'chrono-node',
+        'chrono-node/unsupported',
+        ...['chrono-node/ja', 'chrono-node/zh', 'chrono-node/zh/hant'].filter(
+          (path) => !chronoImports.includes(path),
+        ),
+        'chrono-node/en/parsers',
+      ]) {
         const records = importsFromSyntax(
           syntaxFromText(CHRONO_INPUT_ADAPTER, `import * as locale from '${specifier}';`),
         );

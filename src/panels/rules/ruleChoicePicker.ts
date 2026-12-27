@@ -1,3 +1,5 @@
+import { DropdownComponent, Platform } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { RuleDefinition } from '../../rules/ruleSchema';
 import type { TaskPriority } from '../../tasks';
 import { openAnchoredPopover, type AnchoredPopover } from '../../ui/anchoredPopover';
@@ -18,6 +20,10 @@ interface ChoiceSpec<V extends string> {
   fallbackLabel?: string;
   options: ReadonlyArray<Choice<V>>;
   change(value: V): void;
+}
+export interface RuleGroupChoice {
+  element: HTMLButtonElement | HTMLSelectElement;
+  configure(spec: ChoiceSpec<string> & { unavailable?: boolean }): void;
 }
 interface PickerPage<V extends string> extends ChoiceSpec<V> {
   label: string;
@@ -78,8 +84,8 @@ export class RulePickerPage {
   chooseIcon(current: string, change: (icon: string) => void): () => void {
     const host = this.popup.element;
     host.addClass('abyss-rule-icon-picker');
-    createControlName(host, host).setText('Rule icon');
-    const dispose = renderIconPicker(host, 'Search icons', current, (icon) => {
+    createControlName(host, host).setText(uiText('ruleIcon'));
+    const dispose = renderIconPicker(host, uiText('searchIcons'), current, (icon) => {
       this.close();
       change(icon);
     });
@@ -125,7 +131,8 @@ export class RulePickerPage {
           spec.change(option.value);
         };
       }
-      if (!list.hasChildNodes()) list.createDiv({ cls: 'abyss-rule-hint', text: 'No matches' });
+      if (!list.hasChildNodes())
+        list.createDiv({ cls: 'abyss-rule-hint', text: uiText('noMatches') });
       this.popup.reposition();
     };
     render();
@@ -163,13 +170,47 @@ export class RulePickerPage {
   }
 }
 
-/** All rule choices share one owner-bound popover and its dismissal/focus behavior. */
+/** Custom rule choices share one owner-bound popover and its dismissal/focus behavior. */
 export class RuleChoicePicker {
   private active: AnchoredPopover | undefined;
   private disposePage: void | (() => void) = undefined;
   constructor(private readonly ownership?: InteractionOwnershipPort) {}
   close(): void {
     this.active?.close(false);
+  }
+  group(host: HTMLElement, label: string): RuleGroupChoice {
+    if (!Platform.isMobile) {
+      const element = choiceButton(host, label);
+      return {
+        element,
+        configure: (spec) => {
+          this.configure(element, label, spec);
+        },
+      };
+    }
+    const dropdown = new DropdownComponent(host);
+    const element = dropdown.selectEl;
+    element.addClass('abyss-rule-choice');
+    element.setAttribute('aria-label', label);
+    // Keep a single native change handler when the editor updates its group options.
+    let current: ChoiceSpec<string> | undefined;
+    dropdown.onChange((value) => {
+      if (element.isConnected) current?.change(value);
+    });
+    return {
+      element,
+      configure(spec) {
+        current = spec;
+        element.empty();
+        for (const { value, label } of spec.options) dropdown.addOption(value, label);
+        if (spec.unavailable === true) {
+          // Reselecting an already-selected Ungrouped would not emit a native change.
+          const missing = element.createEl('option', { text: uiText('unavailable') });
+          missing.disabled = true;
+          missing.selected = true;
+        } else dropdown.setValue(spec.value);
+      },
+    };
   }
   bind(button: HTMLButtonElement, show: (page: RulePickerPage) => void | (() => void)): void {
     button.setAttrs({ 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
@@ -213,7 +254,7 @@ export class RuleChoicePicker {
       page.show({
         options,
         label,
-        ...(options.length > 10 && { search: { label: 'Search options' } }),
+        ...(options.length > 10 && { search: { label: uiText('searchOptions') } }),
         value: button.value,
         change: (value) => {
           page.close();

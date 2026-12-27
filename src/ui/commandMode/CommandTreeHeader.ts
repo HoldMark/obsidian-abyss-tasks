@@ -1,8 +1,8 @@
 import type { Component } from 'obsidian';
 import type { ContentPlanV1, TaskInitialV1, TaskTreeV1 } from '../../../api';
 import { discardedHistoryPreview } from '../../ai/commandHistoryMetadata';
-import { commandMessage } from '../../ai/commandMessages';
 import type { CommandSessionSnapshot } from '../../ai/commandTypes';
+import { t, uiFragment, uiText, type UiKey } from '../../languages/messages';
 import {
   durationMinutes,
   formatDurationMinutes,
@@ -20,6 +20,7 @@ import {
   type TaskMetadataDisplayOptions,
 } from '../taskMetadataDisplay';
 import { decorateTaskTextDifference } from '../taskTextDifference';
+import type { CommandDependencyBadges } from './CommandDependencyBadges';
 import type { CommandTreeOptions } from './CommandTree';
 export interface CommandTaskBinding {
   readonly displayOnly: boolean;
@@ -75,27 +76,32 @@ function removedMetadata(
     tags: before.tags.filter((tag) => !binding.tree.tags.includes(tag)),
   };
 }
+const clearLabels = {
+  priority: 'priority',
+  due: 'due',
+  scheduled: 'scheduled',
+  start: 'start',
+  time: 'time',
+  durationMinutes: 'duration',
+  recurrence: 'recurrence',
+  onCompletion: 'onCompletion',
+} as const satisfies Record<Exclude<keyof TaskInitialV1, 'tags' | 'statusSymbol'>, UiKey>;
 function creationInstructions(binding: CommandTaskBinding): string[] {
   const labels: string[] = [];
   const initial = binding.requestedInitial;
   if (binding.tree.onCompletionExplicit)
     labels.push(
       binding.tree.onCompletion === 'delete'
-        ? commandMessage('Delete on completion')
-        : commandMessage('Keep on completion'),
+        ? t('command.deleteOnCompletion')
+        : t('command.keepOnCompletion'),
     );
   if (initial === undefined) return labels;
   const removed = initial.tags?.remove ?? [];
-  if (removed.length > 0)
-    labels.push(commandMessage('Remove tags {tags}', { tags: removed.join(', ') }));
-  const cleared = Object.entries(initial)
-    .filter(
-      ([, value]: [string, unknown]) =>
-        typeof value === 'object' && value !== null && 'type' in value && value.type === 'clear',
-    )
-    .map(([field]) => field);
-  if (cleared.length > 0)
-    labels.push(commandMessage('Clear {fields}', { fields: cleared.join(', ') }));
+  if (removed.length > 0) labels.push(t('command.removeTags', { tags: removed.join(', ') }));
+  const cleared = (Object.keys(clearLabels) as Array<keyof typeof clearLabels>)
+    .filter((field) => initial[field]?.type === 'clear')
+    .map((field) => uiFragment(clearLabels[field]));
+  if (cleared.length > 0) labels.push(t('command.clearFields', { fields: cleared.join(', ') }));
   return labels;
 }
 export class CommandTreeHeader {
@@ -113,6 +119,7 @@ export class CommandTreeHeader {
       readonly before: TaskTreeV1 | undefined;
       readonly comparison: TaskTreeV1 | undefined;
       readonly state: CommandSessionSnapshot;
+      readonly dependencies: CommandDependencyBadges;
       readonly sessionChanged: boolean;
       readonly added: boolean;
     },
@@ -138,7 +145,7 @@ export class CommandTreeHeader {
         registry: this.options.registry,
         interactive: !binding.displayOnly && discardedHistoryPreview(input.state) === undefined,
         onLeftClick: () => {
-          this.status(input.key);
+          this.status(input.key, input.dependencies);
         },
         onContextMenu: () => {},
       });
@@ -164,6 +171,7 @@ export class CommandTreeHeader {
       (input.comparison !== undefined && input.comparison.statusSymbol !== task.statusSymbol)
         ? 'changed'
         : '';
+    input.dependencies.render(binding.tree, host, header.marker);
     this.instructions(host, header, binding);
     this.markChanges(header, input, binding.tree);
   }
@@ -241,12 +249,13 @@ export class CommandTreeHeader {
       ? this.options.registry.typeForSymbol(pending.symbol)
       : tree.status;
   }
-  private status(key: string): void {
+  private status(key: string, dependencies: CommandDependencyBadges): void {
     const binding = this.binding(key);
     if (
       binding === undefined ||
       binding.removed ||
       binding.displayOnly ||
+      dependencies.blocked(binding.tree.target) ||
       !this.options.isCurrent() ||
       discardedHistoryPreview(this.options.owner.snapshot()) !== undefined
     )
@@ -264,6 +273,6 @@ export class CommandTreeHeader {
             plan: binding.plan.target,
             expectedPlanRevision: binding.plan.revision,
           });
-    runAsyncAction(work, 'Could not change task status');
+    runAsyncAction(work, uiText('couldNotChangeTaskStatus'));
   }
 }

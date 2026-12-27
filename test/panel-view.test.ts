@@ -1304,6 +1304,46 @@ async function editToday(panel: RemovalPanel, edit: (content: string) => string)
 }
 
 describe('PanelView compact details on a begun selection', () => {
+  it('returns from the Canvas inspector on Android Back without losing the selection', async () => {
+    const android = vi.spyOn(Platform, 'isAndroidApp', 'get').mockReturnValue(true);
+    const panel = await openRemovalPanel();
+    const hostBack = vi.fn();
+    const back = (): void => {
+      activeDocument.dispatchEvent(new Event('backbutton'));
+    };
+    activeDocument.addEventListener('backbutton', hostBack);
+    try {
+      const { view } = panel;
+      vi.spyOn(panel.app.workspace, 'getActiveViewOfType').mockImplementation((type) =>
+        type === PanelView ? view : null,
+      );
+      setGeometry(view.containerEl, rect(0, 0, 390, 480));
+      setGeometry(view.contentEl, rect(0, 0, 390, 480));
+      const { right, details } = compactLayout(panel);
+      panel.select('First');
+      back();
+      expect(hostBack).toHaveBeenCalledOnce();
+      details.click();
+      expectDefined(
+        view.contentEl.querySelector<HTMLElement>('[aria-label="Canvas view"]'),
+      ).click();
+      await settleRemoval();
+      expect(view.contentEl.querySelector('.abyss-canvas')).not.toBeNull();
+      panel.select('Second');
+      expect(right.hasClass('is-compact-open')).toBe(true);
+      back();
+      expect(right.hasClass('is-compact-open')).toBe(false);
+      expect(panel.state.get('taskStack').map((node) => node.title)).toEqual(['Second']);
+      expect(hostBack).toHaveBeenCalledOnce();
+      back();
+      expect(hostBack).toHaveBeenCalledTimes(2);
+    } finally {
+      activeDocument.removeEventListener('backbutton', hostBack);
+      android.mockRestore();
+      await panel.close();
+    }
+  });
+
   it.each(
     [390, 700].flatMap((width) =>
       (['button', 'escape'] as const).flatMap((close) =>
@@ -2758,8 +2798,8 @@ describe('PanelView', () => {
       vi.spyOn(scroll, 'cloneNode').mockImplementation((deep) =>
         destination.document.adoptNode(document.importNode(scroll, deep)),
       );
-      // The main window has no `matchMedia`; only the window the view moved to answers.
-      expect(typeof window.matchMedia).toBe('undefined');
+      // Only the window the view moved to can answer the motion query.
+      vi.stubGlobal('matchMedia', undefined);
       const ownerMotion = vi.fn(() => ({ matches: true }));
       Object.defineProperty(destination, 'matchMedia', { configurable: true, value: ownerMotion });
       let nextTimer = 1;

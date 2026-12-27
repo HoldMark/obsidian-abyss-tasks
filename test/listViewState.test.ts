@@ -7,6 +7,7 @@ import {
 } from '../src/app/listViewState';
 import { getListViewDefaults } from '../src/settings/defaults';
 import type { ListViewState } from '../src/settings/types';
+import { defaultTaskCanvasSettings } from '../src/task-lists/taskCanvasSettings';
 import {
   defaultTaskKanbanSettings,
   normalizeTaskKanbanSettings,
@@ -46,7 +47,7 @@ describe('isListViewOptionsCustomized', () => {
     },
   );
 
-  it.each(['kanban', 'timeline'] as const)(
+  it.each(['kanban', 'timeline', 'canvas'] as const)(
     'ignores inactive List preferences in %s but still marks property filters',
     (view) => {
       const state: ListViewState = {
@@ -62,6 +63,34 @@ describe('isListViewOptionsCustomized', () => {
       ).toBe(true);
     },
   );
+
+  it('clears the Canvas options indicator when the tray returns to one row', () => {
+    const canvas = defaultTaskCanvasSettings();
+    const state: ListViewState = { ...base('today'), view: 'canvas', canvas };
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(false);
+    canvas.unlinkedRows = 2;
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(true);
+    canvas.unlinkedRows = 1;
+    expect(isListViewOptionsCustomized(state, 'today')).toBe(false);
+  });
+
+  it('marks a hidden Canvas grid only while Canvas is selected', () => {
+    const state: ListViewState = {
+      ...base('today'),
+      canvas: {
+        sortBy: { field: 'date', dir: 'asc' },
+        hiddenStatuses: [],
+        descriptionLines: 1,
+        showMetadata: true,
+        showUnlinked: true,
+        unlinkedFilter: 'active',
+        unlinkedRows: 1,
+        showGrid: false,
+      },
+    };
+    expect(isListViewCustomized(state, 'today')).toBe(false);
+    expect(isListViewOptionsCustomized({ ...state, view: 'canvas' }, 'today')).toBe(true);
+  });
 
   it.each([
     { groupBy: 'priority' },

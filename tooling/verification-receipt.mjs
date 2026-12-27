@@ -1,4 +1,4 @@
-// Local optimization only. CI and release preparation still establish their own evidence.
+// Local optimization only. CI always establishes its own evidence.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -20,10 +20,31 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'no
 import process from 'node:process';
 
 /** @typedef {{cwd: string, git: string, pnpm: string}} Context */
+/** @typedef {{base: string, head: string}} VersionBump */
 /** @typedef {{inputs: string, sourceTree: string}} Fingerprint */
 /** @typedef {{directory: string, generation: string, fingerprint: Fingerprint}} Started */
+// Only fixed messages may cross this boundary. Tool failures can include environment values.
+class ReceiptError extends Error {}
+
+/** @param {string} reason @returns {false} */
+function unavailable(reason) {
+  process.stderr.write(`Cannot reuse local verification: ${reason}\n`);
+  return false;
+}
+
+/** @param {unknown} error @returns {false} */
+function reportFailure(error) {
+  if (error instanceof ReceiptError) return unavailable(error.message);
+  return unavailable(
+    missingFile(error)
+      ? 'Missing receipt, input or build artifact.'
+      : 'Could not validate verification inputs or receipt.',
+  );
+}
+
 const lifetime = 24 * 60 * 60 * 1000;
 const schema = 1;
+export const versionFiles = new Set(['package.json', 'manifest.json', 'versions.json']);
 // Vitest 5 also persists transformed modules in its documented fsModuleCachePath.
 const dependencyOutputs = new Set(['.cache', '.vite', '.vite-temp', '.vitest-cache']);
 const bookkeeping = new Set([
@@ -56,7 +77,7 @@ function output(context, executable, args, env = process.env) {
     timeout: 10_000,
     maxBuffer: 16 * 1024 * 1024,
   });
-  if (result.status !== 0) throw new Error('Verification inputs are unavailable.');
+  if (result.status !== 0) throw new ReceiptError('Verification inputs are unavailable.');
   return result.stdout;
 }
 
@@ -69,7 +90,9 @@ function digest(value) {
 function requireContained(root, file) {
   const local = relative(root, file);
   if (local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local))
-    throw new Error('External symlink targets cannot reuse local verification.');
+    throw new ReceiptError(
+      'External symlink detected. Check that this checkout has its own dependencies.',
+    );
 }
 
 /** @param {unknown} error @returns {boolean} */
@@ -109,17 +132,17 @@ function sameFile(before, after) {
 /** @param {string} file @param {import('node:fs').Stats} checked @returns {Buffer} */
 function readRegularFile(file, checked) {
   if (![constants.O_NOFOLLOW, constants.O_NONBLOCK].every(Number.isInteger))
-    throw new Error('Safe file-open flags are unavailable for local verification reuse.');
+    throw new ReceiptError('Safe file-open flags are unavailable for local verification reuse.');
   const descriptor = openSync(
     file,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   try {
     if (!sameFile(checked, fstatSync(descriptor)))
-      throw new Error('Verification input changed before reading.');
+      throw new ReceiptError('Verification input changed before reading.');
     const contents = readFileSync(descriptor);
     if (!sameFile(checked, fstatSync(descriptor)))
-      throw new Error('Verification input changed while reading.');
+      throw new ReceiptError('Verification input changed while reading.');
     return contents;
   } finally {
     closeSync(descriptor);
@@ -137,11 +160,12 @@ function compare(left, right) {
   return left.localeCompare(right, 'en');
 }
 
-/** @param {Context} context @returns {{content: string, tree: string}} */
-function source(context) {
+/** @param {Context} context @param {VersionBump} [bump] @returns {{content: string, tree: string}} */
+function source(context, bump) {
   const root = realpathSync(context.cwd);
   const algorithm = output(context, context.git, ['rev-parse', '--show-object-format']).trim();
-  if (!['sha1', 'sha256'].includes(algorithm)) throw new Error('Unsupported Git object format.');
+  if (!['sha1', 'sha256'].includes(algorithm))
+    throw new ReceiptError('Unsupported Git object format.');
   const names = new Set(
     output(context, context.git, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
       .split('\0')
@@ -154,12 +178,19 @@ function source(context) {
     const file = join(root, name);
     const stat = fileStat(file);
     if (stat === undefined) continue;
-    if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error('Unsupported source entry.');
+    if (!stat.isFile() && !stat.isSymbolicLink())
+      throw new ReceiptError('Unsupported source entry.');
     const mode = sourceMode(stat);
     const bytes = stat.isSymbolicLink()
       ? Buffer.from(readlinkSync(file))
       : readRegularFile(file, stat);
-    hash.update(JSON.stringify([name, mode, bytes.length])).update(bytes);
+    // Compare the validated bump with the preversion inputs. The Git tree below
+    // still uses every actual byte, including the three newly written files.
+    const verifiedBytes =
+      bump && versionFiles.has(name) && stat.isFile()
+        ? Buffer.from(output(context, context.git, ['show', `${bump.base}:${name}`]))
+        : bytes;
+    hash.update(JSON.stringify([name, mode, verifiedBytes.length])).update(verifiedBytes);
     if (stat.isSymbolicLink()) {
       const target = realpathSync(file);
       requireContained(root, target);
@@ -181,7 +212,7 @@ function dependencyLink(root, file) {
   const local = resolve(dirname(file), target);
   requireContained(root, local);
   if (dependencyOutputs.has(relative(root, local).split(sep)[0] ?? ''))
-    throw new Error('Dependencies linked into generated caches cannot reuse verification.');
+    throw new ReceiptError('Dependencies linked into generated caches cannot reuse verification.');
   try {
     requireContained(root, realpathSync(file));
   } catch (error) {
@@ -210,7 +241,7 @@ function installedDependencies(context) {
         visit(file, `${local}/`);
       } else if (stat.isFile()) {
         hash.update(digest(readRegularFile(file, stat)));
-      } else throw new Error('Unsupported installed dependency entry.');
+      } else throw new ReceiptError('Unsupported installed dependency entry.');
     }
   }
   visit(root, '');
@@ -241,10 +272,17 @@ function searchPathEntry(entry, localBin) {
 
 /** @param {Context} context @param {string} defaultGitPath @returns {string} */
 function environment(context, defaultGitPath) {
+  /** @type {NodeJS.ProcessEnv} */
   const effective = {
     ...process.env,
     GIT_EXEC_PATH: process.env['GIT_EXEC_PATH'] ?? defaultGitPath,
   };
+  // The documented release command adds only SSH transport keepalives.
+  if (effective['GIT_SSH_COMMAND'] === 'ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6')
+    delete effective['GIT_SSH_COMMAND'];
+  // Nested pnpm scripts can use the resolved executable instead of its symlink.
+  const manager = effective['npm_execpath'];
+  if (manager && isAbsolute(manager)) effective['npm_execpath'] = realpathSync(manager);
   const localBin = join(realpathSync(join(context.cwd, 'node_modules')), '.bin');
   const searchPath = (process.env['PATH'] ?? '')
     .split(delimiter)
@@ -265,9 +303,9 @@ function environment(context, defaultGitPath) {
   return digest(JSON.stringify(values));
 }
 
-/** @param {Context} context @returns {Fingerprint} */
-function fingerprint(context) {
-  const files = source(context);
+/** @param {Context} context @param {VersionBump} [bump] @returns {Fingerprint} */
+function fingerprint(context, bump) {
+  const files = source(context, bump);
   const defaultGitPath = output(context, context.git, ['--exec-path'], {
     ...process.env,
     GIT_EXEC_PATH: undefined,
@@ -328,6 +366,30 @@ function artifacts(context) {
   );
 }
 
+// eslint-plugin-obsidianmd builds its API map beside the resolved Obsidian package.
+// With pnpm this is inside the dependency inventory. Populate it before the first
+// snapshot and keep hashing it, since the lint rule reads it on subsequent runs.
+/** @param {Context} context */
+function prepareApiMap(context) {
+  const root = realpathSync(join(context.cwd, 'node_modules'));
+  const obsidian = join(root, 'obsidian');
+  if (!fileStat(obsidian)) return;
+  const installed = realpathSync(obsidian);
+  requireContained(root, installed);
+  const map = join(dirname(installed), '.cache', 'eslint-plugin-obsidianmd', 'since-map.json');
+  if (fileStat(map)) return;
+  const result = spawnSync(
+    context.pnpm,
+    ['exec', 'eslint', 'src/obsidianMoment.ts', '--max-warnings', '0'],
+    {
+      cwd: context.cwd,
+      stdio: 'inherit',
+      timeout: 120_000,
+    },
+  );
+  if (result.status !== 0) throw new ReceiptError('Could not prepare the Obsidian API map.');
+}
+
 /** @param {Context} context @returns {Started | undefined} */
 export function beginVerification(context) {
   try {
@@ -335,9 +397,10 @@ export function beginVerification(context) {
     const generation = randomUUID();
     atomicWrite(directory, 'generation', generation);
     if (automated()) return undefined;
+    prepareApiMap(context);
     return { directory, generation, fingerprint: fingerprint(context) };
-  } catch {
-    // Missing inputs disable receipt reuse, never the full gate itself.
+  } catch (error) {
+    reportFailure(error);
     return undefined;
   }
 }
@@ -347,9 +410,10 @@ export function finishVerification(context, started) {
   if (started === undefined) return false;
   try {
     const after = fingerprint(context);
-    if (after.inputs !== started.fingerprint.inputs) return false;
+    if (after.inputs !== started.fingerprint.inputs)
+      return unavailable('Verification inputs changed during the run.');
     if (readFileSync(join(started.directory, 'generation'), 'utf8') !== started.generation)
-      return false;
+      return unavailable('A newer verification started.');
     atomicWrite(
       started.directory,
       'success.json',
@@ -362,36 +426,59 @@ export function finishVerification(context, started) {
       }),
     );
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return reportFailure(error);
   }
 }
 
-/** @param {Context} context @returns {boolean} */
-export function canReuseVerification(context) {
+/** @param {Context} context @param {string} revision */
+function committedTree(context, revision) {
+  const entries = output(context, context.git, ['ls-tree', '-r', '-z', revision])
+    .split('\0')
+    .filter(Boolean)
+    .sort(compare);
+  return digest(entries.join('\0'));
+}
+
+/** @param {Context} context @param {VersionBump} [bump] @returns {boolean} */
+export function canReuseVerification(context, bump) {
   if (automated()) return false;
   try {
     const directory = receiptDirectory(context);
     const generation = readFileSync(join(directory, 'generation'), 'utf8');
     /** @type {unknown} */
     const receipt = JSON.parse(readFileSync(join(directory, 'success.json'), 'utf8'));
-    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt)) return false;
-    if (!('schema' in receipt) || receipt.schema !== schema) return false;
-    if (!('generation' in receipt) || receipt.generation !== generation) return false;
-    if (!('finishedAt' in receipt) || typeof receipt.finishedAt !== 'number') return false;
+    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt))
+      return unavailable('Invalid receipt.');
+    if (!('schema' in receipt) || receipt.schema !== schema)
+      return unavailable('Incompatible receipt.');
+    if (!('generation' in receipt) || receipt.generation !== generation)
+      return unavailable('No success for the latest verification.');
+    if (!('finishedAt' in receipt) || typeof receipt.finishedAt !== 'number')
+      return unavailable('Invalid receipt timestamp.');
     const age = Date.now() - receipt.finishedAt;
-    if (!Number.isFinite(age) || age < 0 || age > lifetime) return false;
-    const current = fingerprint(context);
-    if (!('inputs' in receipt) || current.inputs !== receipt.inputs) return false;
-    const committed = output(context, context.git, ['ls-tree', '-r', '-z', 'HEAD'])
-      .split('\0')
-      .filter(Boolean)
-      .sort(compare)
-      .join('\0');
-    if (current.sourceTree !== digest(committed)) return false;
-    if (!('artifacts' in receipt) || artifacts(context) !== receipt.artifacts) return false;
-    return readFileSync(join(directory, 'generation'), 'utf8') === generation;
-  } catch {
-    return false;
+    if (!Number.isFinite(age) || age < 0 || age > lifetime)
+      return unavailable('Verification expired or has an invalid timestamp.');
+    const committed = committedTree(context, bump?.head ?? 'HEAD');
+    // Retrying a failed push can follow a fresh verify of the tagged commit itself.
+    const tree = 'sourceTree' in receipt ? receipt.sourceTree : undefined;
+    const previous = tree === committed ? undefined : bump;
+    if (previous && tree !== committedTree(context, previous.base))
+      return unavailable('The version bump does not follow the verified tree.');
+    const current = fingerprint(context, previous);
+    if (!('inputs' in receipt) || current.inputs !== receipt.inputs)
+      return unavailable(
+        'Verification inputs changed (files, dependencies, tools or environment).',
+      );
+    if (current.sourceTree !== committed)
+      return unavailable('Working tree differs from the pushed commit.');
+    if (!('artifacts' in receipt) || artifacts(context) !== receipt.artifacts)
+      return unavailable('Build artifacts changed.');
+    return (
+      readFileSync(join(directory, 'generation'), 'utf8') === generation ||
+      unavailable('A newer verification started.')
+    );
+  } catch (error) {
+    return reportFailure(error);
   }
 }

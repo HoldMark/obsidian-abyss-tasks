@@ -1,7 +1,16 @@
+import { dependencyChangeLimit } from './commandDependencies';
 import { record } from './commandReferenceShapes';
 import { flatPatchKeys, isTaskOperationType, projectTasksSchema } from './commandSchemas';
 import { CommandFailure } from './commandTypes';
-const mutations = new Set(['task', 'note', 'project', 'status', 'link', 'cleanup']);
+const mutations = new Set([
+  'task',
+  'note',
+  'project',
+  'status',
+  'link',
+  'cleanup',
+  'change_dependencies',
+]);
 const refinements = new Set(['edit', 'append', 'batch', 'refresh', 'hierarchy']);
 function comparisonOperation(value: unknown): Record<string, unknown> | undefined {
   const operation = record(value);
@@ -209,21 +218,58 @@ function projectTaskKeys(base: string, tasks: unknown): string[] {
   const role = JSON.stringify([base, 'tasks']);
   return accepted.success ? [role, JSON.stringify([base, 'tasks', accepted.data])] : [role];
 }
+function dependencyKeys(
+  input: Record<string, unknown>,
+  identity: (value: string) => string,
+): readonly string[] {
+  const pairs = new Map<string, string>();
+  function requirePair(key: string, action: string): void {
+    const previous = pairs.get(key) ?? action;
+    pairs.set(key, previous === action ? action : 'both');
+  }
+  actions: for (const action of ['add', 'remove']) {
+    const edges = input[action];
+    if (!Array.isArray(edges)) continue;
+    for (const edge of edges) {
+      const pair = record(edge) ?? {};
+      const key = JSON.stringify([
+        operand(pair, 'blocker', identity),
+        operand(pair, 'dependent', identity),
+      ]);
+      requirePair(key, action);
+      // One extra distinct pair proves that no valid retry can cover the whole request.
+      if (pairs.size > dependencyChangeLimit) break actions;
+    }
+  }
+  // An edge in both lists is contradictory. A valid retry must cover the same
+  // directed edge. For every other edge it must also preserve the action.
+  return [...pairs].flatMap(([key, action]) =>
+    action === 'both' ? [key] : [key, `${action}:${key}`],
+  );
+}
 function subjectKeys(
   name: string,
   input: Record<string, unknown>,
   identity: (value: string) => string,
 ): readonly string[] {
+  if (name === 'change_dependencies') return dependencyKeys(input, identity);
   const normalized =
     name === 'project' && input['kind'] === undefined ? { ...input, kind: 'update' } : input;
   if (unidentifiedProject(name, normalized, identity)) return [];
   const base = subjectKey(normalized, identity);
   if (name !== 'project') return [base];
+  return projectKeys(base, normalized, identity);
+}
+function projectKeys(
+  base: string,
+  normalized: Record<string, unknown>,
+  identity: (value: string) => string,
+): readonly string[] {
   const tasks = projectTaskKeys(base, normalized['tasks']);
   if (normalized['kind'] === 'create') return [base, ...tasks];
   if (!['update', 'refine-create'].includes(String(normalized['kind']))) return [base];
-  const fields = projectFields(input, identity);
-  if (fields.length === 0 && input['fields'] !== undefined) return [];
+  const fields = projectFields(normalized, identity);
+  if (fields.length === 0 && normalized['fields'] !== undefined) return [];
   const fieldKeys = [...new Set(fields.length === 0 ? [''] : fields)].map((field) =>
     JSON.stringify([base, field]),
   );

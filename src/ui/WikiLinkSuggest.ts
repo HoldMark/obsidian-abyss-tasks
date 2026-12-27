@@ -1,4 +1,5 @@
-import { Notice, prepareFuzzySearch, renderResults, type App } from 'obsidian';
+import { Notice, prepareFuzzySearch, renderResults, type App, type TFile } from 'obsidian';
+import { uiText } from '../languages/messages';
 import { openAnchoredPopover, type AnchoredPopover } from './anchoredPopover';
 import { isImeOwnedEvent } from './ime';
 import type { InteractionOwnershipPort } from './interactionOwnership';
@@ -10,6 +11,7 @@ export interface WikiLinkSuggestOptions {
   readonly app: App;
   readonly input: HTMLInputElement | HTMLTextAreaElement;
   readonly sourcePath: () => string | undefined;
+  readonly preferredFile?: TFile;
   readonly viewportContainers?: readonly HTMLElement[];
   readonly interactionOwnership?: InteractionOwnershipPort;
   readonly registerSurface?: (surface: HTMLElement) => () => void;
@@ -206,7 +208,7 @@ export class WikiLinkSuggest {
     win: Window,
   ): Promise<VaultLinkSuggestion[]> {
     this.#source ??= new VaultFileSuggestionSource(this.#options.app);
-    return await this.#source.links(query, signal, win);
+    return await this.#source.links(query, signal, win, this.#options.preferredFile);
   }
 
   #failed(): void {
@@ -214,9 +216,7 @@ export class WikiLinkSuggest {
     console.error(
       '[abyss-tasks] Task link completion failed while reading vault suggestions or formatting a link',
     );
-    new Notice(
-      'Could not suggest a note link. Your task text is unchanged; try typing the link again.',
-    );
+    new Notice(uiText('couldNotSuggestANoteLinkYour'));
   }
 
   #render(draft: Draft): void {
@@ -229,7 +229,7 @@ export class WikiLinkSuggest {
       preferred: 'below-start',
       cls: 'abyss-link-suggest',
       appearance: 'suggestion',
-      attr: { id: listId, role: 'listbox', 'aria-label': 'Note links' },
+      attr: { id: listId, role: 'listbox', 'aria-label': uiText('noteLinks') },
       getAnchorRect: () => textFieldAnchor(input, draft.range.from),
       getBoundaryRect: () => textFieldViewport(input, this.#options.viewportContainers),
       viewportPositioned: true,

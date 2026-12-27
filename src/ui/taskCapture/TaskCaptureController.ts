@@ -1,3 +1,4 @@
+import { uiFragment, uiText } from '../../languages/messages';
 import {
   applyTaskInputAction,
   createTaskInputState,
@@ -45,6 +46,7 @@ interface FrozenCaptureSubmission {
   readonly state: TaskInputState;
   readonly reference: TaskInputReference;
 }
+type DraftRead = Pick<CaptureMetadataSnapshot, 'preview' | 'context'>;
 interface ContextRead {
   readonly context: TaskCreateContextPreview;
   readonly preview: TaskCreatePreview;
@@ -296,17 +298,11 @@ export class TaskCaptureController {
   }
 
   private smartMetadata_abyssPrivate(): CaptureMetadataSnapshot {
-    const { context: cachedContext, ...metadata }: Partial<CaptureMetadataSnapshot> =
-      this.metadata_abyssPrivate ?? {};
-    const preview = metadata.preview ?? missingTitlePreview();
-    const context =
-      this.hasContextInput_abyssPrivate() || this.recognitionPending_abyssPrivate
-        ? cachedContext
-        : undefined;
-    const destination = this.metadataDestination_abyssPrivate(preview, context);
+    const metadata = this.metadata_abyssPrivate;
+    const preview = metadata?.preview ?? missingTitlePreview();
+    const destination = this.metadataDestination_abyssPrivate(preview, metadata?.context);
     return {
       ...metadata,
-      ...(context === undefined ? {} : { context }),
       ...(this.reference_abyssPrivate !== undefined && {
         referenceDate: this.reference_abyssPrivate.localDate,
       }),
@@ -534,6 +530,17 @@ export class TaskCaptureController {
     );
   }
 
+  private readDraft_abyssPrivate(request: TaskCreateRequest): DraftRead {
+    const session = this.target.session;
+    const preview = session.preview(request);
+    if (!missingTitleOnly(preview) || /[\r\n]/u.test(request.markdownBody)) return { preview };
+    // Both typed metadata and recognized phrases can leave the task without a title.
+    // The context preview validates their metadata without authorizing submission.
+    const context = session.previewContext?.(request);
+    if (context === undefined || unsupportedContext(context)) return { preview };
+    return context.type === 'ready' ? { preview, context } : { preview: context };
+  }
+
   private refreshSmart_abyssPrivate(): void {
     if (this.hasContextInput_abyssPrivate()) {
       this.refreshContext_abyssPrivate();
@@ -544,7 +551,7 @@ export class TaskCaptureController {
     if (smart === undefined || reference === undefined) return;
     this.recognitionPending_abyssPrivate = false;
     const state = this.state_abyssPrivate;
-    let preview: TaskCreatePreview;
+    let reading: DraftRead;
     let projection: TaskInputProjection | undefined;
     let recognitionError: string | undefined;
     try {
@@ -552,9 +559,9 @@ export class TaskCaptureController {
       const recognized = this.recognize_abyssPrivate(smart, reference, inspection, allowed);
       const { candidates, recurrences } = recognized;
       recognitionError = recognized.recognitionError;
-      const source = this.target.session.preview(this.preflightRequest_abyssPrivate(inspection));
-      preview = source;
-      if (source.type === 'valid') {
+      reading = this.readDraft_abyssPrivate(this.preflightRequest_abyssPrivate(inspection));
+      const source = readyMetadata(reading.preview, reading.context);
+      if (source !== undefined) {
         projection = projectTaskInput({
           state,
           reference,
@@ -567,16 +574,16 @@ export class TaskCaptureController {
             : { sourceRecurrence: source.sourceRecurrence }),
           ...(this.target.initial !== undefined && { contextInitial: this.target.initial }),
         });
-        preview = this.target.session.preview(this.request_abyssPrivate(projection));
+        reading = this.readDraft_abyssPrivate(this.request_abyssPrivate(projection));
       }
     } catch {
-      preview = { type: 'unavailable', cause: 'preview-capability' };
+      reading = { preview: { type: 'unavailable', cause: 'preview-capability' } };
       projection = undefined;
       this.previewFailure_abyssPrivate('draft');
     }
-    this.showSmartValidation_abyssPrivate(preview);
+    this.showSmartValidation_abyssPrivate(reading.preview);
     this.metadata_abyssPrivate = {
-      preview,
+      ...reading,
       ...(projection !== undefined && { projection }),
       canRestore: state.restore !== undefined,
       needsCheckedRetry: this.needsCheckedRetry_abyssPrivate,
@@ -627,8 +634,7 @@ export class TaskCaptureController {
       } catch {
         candidates = [];
         recurrences = [];
-        recognitionError =
-          'Could not recognize dates and times. Explicit choices are still available.';
+        recognitionError = uiText('couldNotRecognizeDatesAndTimesExplicit');
         if (this.recognitionFailureRevision_abyssPrivate !== state.revision) {
           this.recognitionFailureRevision_abyssPrivate = state.revision;
           smart.onRecognitionFailure();
@@ -752,14 +758,13 @@ export class TaskCaptureController {
         type: 'invalid',
         issues: [{ code: 'destination-unavailable', field: 'destination' }],
       }).message;
-    if (preview?.type === 'unavailable')
-      return 'Could not preview this task. Try again before saving.';
+    if (preview?.type === 'unavailable') return uiText('couldNotPreviewThisTaskTryAgain');
     if (
       preview?.type === 'invalid' &&
       preview.issues.some((issue) => issue.code !== 'invalid-title')
     )
       return describeTaskCreationResult(preview).message;
-    return 'Add a task title before saving.';
+    return uiText('addATaskTitleBeforeSaving');
   }
 
   private prepareSmartSubmission_abyssPrivate(): boolean {
@@ -846,7 +851,12 @@ export class TaskCaptureController {
     const description = this.needsCheckedRetry_abyssPrivate
       ? {
           kind: 'error' as const,
-          message: `Could not confirm whether the task was saved to ${this.target.session.type === 'ready' ? this.target.session.destination.filePath : 'the destination'}. Inspect it before repeating.`,
+          message: uiText('couldNotConfirmWhetherTheTaskWas', {
+            value:
+              this.target.session.type === 'ready'
+                ? this.target.session.destination.filePath
+                : uiFragment('theDestination'),
+          }),
           ariaLive: 'assertive' as const,
           requiresRecovery: true,
         }

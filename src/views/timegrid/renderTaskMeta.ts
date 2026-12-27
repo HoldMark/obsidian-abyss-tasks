@@ -1,4 +1,5 @@
 import { setIcon, type Component } from 'obsidian';
+import { uiText } from '../../languages/messages';
 import type { ShowInTaskList } from '../../panels/right/inspectorTypes';
 import type { TagGroup } from '../../settings/types';
 import { colorForTag } from '../../tags/tagColor';
@@ -20,6 +21,7 @@ import {
   applyTaskNodePresentationIdentity,
   applyTaskPresentationIdentity,
   clearTaskNodePresentationIdentity,
+  isRestoringTaskFocus,
 } from '../../ui/taskPresentationIdentity';
 import { taskSelectionPath } from '../../ui/taskSelection';
 import {
@@ -173,7 +175,8 @@ export function createCalendarProjectionDiagnosticOwner(
       const signature = projectionIssueSignature(issues);
       if (signature === lastSignature) return;
       lastSignature = signature;
-      diagnostic.textContent = signature === '' ? '' : 'More repeating occurrences are not shown';
+      diagnostic.textContent =
+        signature === '' ? '' : uiText('moreRepeatingOccurrencesAreNotShown');
     },
     destroy(): void {
       diagnostic.remove();
@@ -216,8 +219,8 @@ export function bindTaskSelection(
     else component.registerDomEvent(element, type, listener);
   };
   element.setAttribute('tabindex', '0');
-  listen('focusin', () => {
-    onTaskSelect?.(task);
+  listen('focusin', (event) => {
+    if (!isRestoringTaskFocus(event.target)) onTaskSelect?.(task);
   });
   // Touch scrolling can finish with a compatibility click. Keep that click from opening
   // an inspector; the next pointerdown begins a fresh tap and keyboard activation is separate.
@@ -357,12 +360,12 @@ function addForecastMenuActions(menu: HTMLElement): {
   const edit = menu.createEl('button', {
     cls: 'abyss-forecast-context-menu-edit-repeat',
     attr: { type: 'button', role: 'menuitem' },
-    text: 'Edit repeat…',
+    text: uiText('editRepeatLabel'),
   });
   const open = menu.createEl('button', {
     cls: 'abyss-forecast-context-menu-open-source',
     attr: { type: 'button', role: 'menuitem' },
-    text: 'Open source task',
+    text: uiText('openSourceTask'),
   });
   return { edit, open };
 }
@@ -564,7 +567,7 @@ export function renderCalendarParentButton(
     reportFailure: (error) => {
       runAsyncAction(
         Promise.reject(error instanceof Error ? error : new Error(String(error))),
-        'Could not show task parent',
+        uiText('couldNotShowTaskParent'),
       );
     },
   });

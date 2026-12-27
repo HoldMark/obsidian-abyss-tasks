@@ -24,6 +24,36 @@ function atRuleBlock(header: string): string {
 }
 
 describe('CenterPanel task metadata styles', () => {
+  it('lets Canvas and unlinked titles wrap like the Kanban card', () => {
+    expect(css).not.toMatch(/\.abyss-canvas[^{}]*\.abyss-task-title-row\s*\{[^}]*line-clamp/u);
+    const title = declarationsFor('.abyss-canvas .abyss-task-title-row');
+    expect(title).toContain('overflow: auto');
+    expect(title).toContain('max-height: 4lh');
+    expect(declarationsFor('.abyss-canvas-rail .abyss-task-title-row')).toContain(
+      'max-height: 8lh',
+    );
+    expect(declarationsFor('.abyss-canvas-strip')).toContain('overflow: auto');
+  });
+
+  it('resizes the unlinked tray from its full upper edge without taking up header space', () => {
+    expect(declarationsFor('.abyss-canvas-tray')).toContain('position: relative');
+    const edge = declarationsFor('.abyss-canvas-resize');
+    expect(edge).toContain('position: absolute');
+    expect(edge).toMatch(/inset: -\d+px 0 auto/u);
+    expect(edge).toContain('cursor: ns-resize');
+    expect(edge).toContain('touch-action: none');
+  });
+
+  it('keeps the Canvas warning in the bottom right and reserves space for the triangle', () => {
+    const warning = declarationsFor('.abyss-canvas-warning');
+    expect(warning).toContain('bottom: 10px');
+    expect(warning).toContain('right: 10px');
+    expect(warning).not.toContain('left:');
+    expect(declarationsFor('.abyss-canvas-node.has-warning .abyss-task-card')).toContain(
+      'padding-right: 30px',
+    );
+  });
+
   it('paints keyboard focus on the focusable center without a mouse-focus outline', () => {
     const center = declarationsFor('.abyss-center');
     const focusVisible = declarationsFor('.abyss-center:focus-visible');
@@ -261,8 +291,72 @@ describe('CenterPanel task metadata styles', () => {
       declarationsForSource(projects, 'body.is-phone .abyss-project-table-controls'),
     ).toContain('justify-self: stretch');
     const narrow = atRuleBlock('@container abyss-panel-layout (max-width: 38rem)');
-    expect(declarationsForSource(narrow, '.abyss-layout--tasks .abyss-center-controls')).toContain(
+    expect(declarationsForSource(narrow, '.abyss-task-header .abyss-center-controls')).toContain(
       'flex: 1 1 auto',
+    );
+  });
+
+  it('lets phone Tasks search yield space to both pane buttons before wrapping', () => {
+    const search = declarationsFor('body.is-phone .abyss-task-header .abyss-center-search');
+    const controls = declarationsFor('body.is-phone .abyss-layout--tasks .abyss-center-controls');
+    expect(search).toContain('flex: 1 1 var(--size-4-8)');
+    expect(search).toContain('padding-inline: var(--size-4-1)');
+    expect(controls).toContain('gap: var(--size-4-1)');
+    for (const surface of ['.abyss-layout--tasks', '.abyss-statistics', '.abyss-rule-surface']) {
+      expect(declarationsFor(`body.is-phone ${surface} .abyss-center-header`)).toContain(
+        '--abyss-toolbar-control-size: clamp(28px, 10cqi, 36px)',
+      );
+    }
+  });
+
+  it('keeps phone Analysis pane buttons at the same edges and height as Tasks', () => {
+    const controls = 'body.is-phone .abyss-statistics .abyss-center-controls';
+    expect(declarationsFor(controls)).toBe(
+      declarationsFor('body.is-phone .abyss-layout--tasks .abyss-center-controls'),
+    );
+    expect(declarationsFor(controls)).toContain('flex: 1');
+    const period = declarationsFor('body.is-phone .abyss-statistics-controls');
+    expect(period).toContain('flex: 1');
+    expect(period).toContain('min-inline-size: 0');
+    const dropdown = declarationsFor('body.is-phone .abyss-center-controls select[aria-label]');
+    expect(dropdown).toContain('inline-size: 100%');
+    expect(dropdown).toContain('block-size: var(--abyss-toolbar-control-size)');
+    expect(dropdown).toContain('border-radius: 8px');
+  });
+
+  it('extends the phone Rules group choice like the Analysis period', () => {
+    const group = declarationsFor('body.is-phone .abyss-center-controls select[aria-label]');
+    expect(group).toContain('flex: 1');
+    expect(group).toContain('max-width: 100%');
+    expect(group).toContain('border-radius: 8px');
+    expect(group).toContain('background-color: var(--background-modifier-border)');
+    expect(declarationsFor('body.is-phone .abyss-rule-surface .abyss-center-controls')).toContain(
+      'flex: 1',
+    );
+  });
+
+  it('keeps the narrow calendar gap separate from the phone toolbar buttons', () => {
+    const narrow = atRuleBlock('@container abyss-task-list (max-width: 20rem)');
+    expect(declarationsForSource(narrow, '.abyss-cal-nav')).toContain('gap: var(--size-2-1)');
+    for (const surface of ['.abyss-layout--tasks', '.abyss-statistics', '.abyss-rule-surface']) {
+      const header = `body.is-phone ${surface} .abyss-center-header`;
+      expect(declarationsFor(header)).toContain('gap: var(--size-4-1)');
+      expect(declarationsForSource(narrow, header)).toContain('padding-inline: var(--size-4-1)');
+      expect(declarationsForSource(narrow, header)).not.toContain('gap:');
+    }
+    expect(
+      declarationsForSource(narrow, 'body.is-phone .abyss-panel-view .abyss-center-header'),
+    ).toBe('');
+  });
+
+  it('wraps filters and then search below the compact task buttons', () => {
+    const compact = atRuleBlock('@container abyss-panel-layout (max-width: 38rem)');
+    const filters = declarationsForSource(compact, '.abyss-task-collection-filters');
+    expect(filters).toContain('order: 2');
+    expect(filters).toContain('flex: 0 0 100%');
+    const smallest = atRuleBlock('@container abyss-task-list (width < 246px)');
+    expect(declarationsForSource(smallest, '.abyss-layout--tasks .abyss-center-search')).toContain(
+      'order: 1',
     );
   });
 
