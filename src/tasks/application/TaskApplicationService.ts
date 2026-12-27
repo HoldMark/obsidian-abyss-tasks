@@ -266,6 +266,7 @@ type DependencyCommand = Extract<
       | 'add-related'
       | 'remove-related'
       | 'remove-related-id'
+      | 'restore-related'
       | 'create-dependency-subtask';
   }
 >;

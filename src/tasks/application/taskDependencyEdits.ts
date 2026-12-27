@@ -45,11 +45,21 @@ export interface TaskDependencyEdit {
   readonly relate?: {
     readonly add: readonly RelatedEdge[];
     readonly remove: readonly RelatedEdge[];
+    /** Exact lists put back on the named lines only; never allocates an ID or touches a peer. */
+    readonly restore?: readonly RelatedListRestore[];
   };
   /** Complete incident links for nodes whose neighbors determined the proposed change. */
   readonly guard?: readonly DependencyGuard[];
   /** The inverse alone cannot recover ID allocation, declaration order or repeated tokens. */
   readonly [undoSource]?: ReadonlyMap<string, TaskNodeSnapshot['node']>;
+}
+
+/** One line's `🧷` list, back from `from` to `to`, when its source still reads `after`. */
+export interface RelatedListRestore {
+  readonly target: TaskNodeRef;
+  readonly from: readonly string[];
+  readonly to: readonly string[];
+  readonly source: { readonly before: string; readonly after: string };
 }
 
 type Rejection = Exclude<TaskCommandResult, { type: 'ok' }>;
@@ -92,6 +102,7 @@ interface Plan {
   readonly remove: DependencyEdge[];
   readonly relateAdd: RelatedEdge[];
   readonly relateRemove: RelatedEdge[];
+  readonly relateRestore: RelatedListRestore[];
 }
 
 function relatedEdges(change: TaskDependencyEdit): readonly RelatedEdge[] {
@@ -101,10 +112,12 @@ function relatedEdges(change: TaskDependencyEdit): readonly RelatedEdge[] {
 function endpointTargets(
   edges: readonly DependencyEdge[],
   related: readonly RelatedEdge[],
+  restore: readonly RelatedListRestore[] = [],
 ): TaskNodeRef[] {
   return [
     ...edges.flatMap(({ blocker, dependent }) => [blocker, dependent]),
     ...related.flatMap(({ a, b }) => [a, b]),
+    ...restore.map(({ target }) => target),
   ];
 }
 
@@ -238,6 +251,25 @@ function removeRelated(plan: Plan, edges: readonly RelatedEdge[]): Rejection | u
   return undefined;
 }
 
+function restoreRelated(
+  plan: Plan,
+  restores: readonly RelatedListRestore[],
+): Rejection | undefined {
+  for (const restore of restores) {
+    const endpoint = plan.endpoints.get(taskNodeAddress(restore.target));
+    if (endpoint === undefined) return invalidTaskTarget('related');
+    if (
+      !sameDependencyIds(endpoint.related, restore.from) ||
+      dependencySourceLine(endpoint.before.node) !== restore.source.after
+    )
+      return { type: 'conflict', current: endpoint.before.root };
+    endpoint.related = [...restore.to];
+    endpoint.restoreSource = restore.source.before;
+    plan.relateRestore.push(restore);
+  }
+  return undefined;
+}
+
 function addRelated(
   plan: Plan,
   edges: readonly RelatedEdge[],
@@ -334,6 +366,41 @@ function currentBindings(
   return sameBindings(blockers, links.blockedBy) && sameBindings(dependents, links.blocks);
 }
 
+function uniqueRelatedEndpoints(
+  plan: Plan,
+  { a, b }: RelatedEdge,
+  owners: ReadonlyMap<string, number>,
+  declared: ReadonlySet<string>,
+): boolean {
+  return [a, b].every((ref) => {
+    const endpoint = plan.endpoints.get(taskNodeAddress(ref));
+    if (endpoint === undefined) return false;
+    const id = endpoint.before.node.dependencyId;
+    if (id !== undefined) return owners.get(id) === 1;
+    return endpoint.id === undefined || (!owners.has(endpoint.id) && !declared.has(endpoint.id));
+  });
+}
+
+/**
+ * Dropping an endpoint's ID from its peer's list also unlinks every other task with that ID, so
+ * only an ID the peer actually lists must be unique. A copied line with a duplicate 🆔 can still
+ * drop the peer from its own list.
+ */
+function unlinksOnlyThisPair(
+  plan: Plan,
+  { a, b }: RelatedEdge,
+  owners: ReadonlyMap<string, number>,
+): boolean {
+  const left = plan.endpoints.get(taskNodeAddress(a));
+  const right = plan.endpoints.get(taskNodeAddress(b));
+  if (left === undefined || right === undefined) return false;
+  const listed = (endpoint: Endpoint, peer: Endpoint): boolean => {
+    const id = endpoint.before.node.dependencyId;
+    return id === undefined || !peer.before.node.relatedTo.includes(id) || owners.get(id) === 1;
+  };
+  return listed(left, right) && listed(right, left);
+}
+
 /** Recheck ID ownership and incident links at publication. Another note can start
  * waiting on a node while the operation queues or writes, leaving its own ref unchanged. */
 function validPlan(
@@ -353,15 +420,9 @@ function validPlan(
     for (const reference of after.node.dependsOn) retained.add(reference);
     return after;
   });
-  const uniqueRelatedIds = [...plan.relateAdd, ...plan.relateRemove].every(({ a, b }) =>
-    [a, b].every((ref) => {
-      const endpoint = plan.endpoints.get(taskNodeAddress(ref));
-      if (endpoint === undefined) return false;
-      const id = endpoint.before.node.dependencyId;
-      if (id !== undefined) return owners.get(id) === 1;
-      return endpoint.id === undefined || (!owners.has(endpoint.id) && !declared.has(endpoint.id));
-    }),
-  );
+  const uniqueRelatedIds =
+    plan.relateAdd.every((edge) => uniqueRelatedEndpoints(plan, edge, owners, declared)) &&
+    plan.relateRemove.every((edge) => unlinksOnlyThisPair(plan, edge, owners));
   const valid =
     uniqueRelatedIds &&
     plan.edges.every(({ blocker }) => {
@@ -560,11 +621,13 @@ function planChanges(
   reserved: Set<string>,
   generate: TaskDependencyIdGenerator,
 ): Rejection | undefined {
+  const relate = change.relate ?? { add: [], remove: [] };
   return (
     removeEdges(plan, change.remove) ??
     addEdges(plan, change.add, reserved, generate) ??
-    removeRelated(plan, change.relate?.remove ?? []) ??
-    addRelated(plan, change.relate?.add ?? [], reserved, generate)
+    removeRelated(plan, relate.remove) ??
+    addRelated(plan, relate.add, reserved, generate) ??
+    restoreRelated(plan, relate.restore ?? [])
   );
 }
 
@@ -574,7 +637,7 @@ function prepareDependencyEdit(
 ): Plan | Rejection {
   const edges = [...change.remove, ...change.add];
   const indexed = context.queries.listNodes();
-  const targets = endpointTargets(edges, relatedEdges(change));
+  const targets = endpointTargets(edges, relatedEdges(change), change.relate?.restore);
   const endpoints = resolveEndpoints(context.queries, indexed, targets, change[undoSource]);
   if ('type' in endpoints) return endpoints;
   const plan: Plan = {
@@ -585,6 +648,7 @@ function prepareDependencyEdit(
     remove: [],
     relateAdd: [],
     relateRemove: [],
+    relateRestore: [],
   };
   const issue = planChanges(plan, change, reservedDependencyIds(indexed), context.generateId);
   if (issue !== undefined) return issue;
@@ -613,6 +677,12 @@ export function canEditDependencies(
   return true;
 }
 
+function plansWrite(plan: Plan): boolean {
+  return [plan.add, plan.remove, plan.relateAdd, plan.relateRemove, plan.relateRestore].some(
+    (changes) => changes.length > 0,
+  );
+}
+
 export async function applyDependencyEdit(
   context: DependencyEditContext,
   change: TaskDependencyEdit,
@@ -622,20 +692,14 @@ export async function applyDependencyEdit(
     if (change.checkBasis?.() === false) return failed(invalidTaskTarget('dependency-basis'));
     const plan = prepareDependencyEdit(context, change);
     if ('type' in plan) return failed(plan);
-    if (
-      plan.add.length === 0 &&
-      plan.remove.length === 0 &&
-      plan.relateAdd.length === 0 &&
-      plan.relateRemove.length === 0
-    )
-      return success(plan, new Map(), context.queries);
+    if (!plansWrite(plan)) return success(plan, new Map(), context.queries);
     return await commit(context, plan, change.checkBasis);
   } catch (error) {
     context.diagnostics(
       { operation: 'edit-dependencies', phase: 'unexpected', cause: 'repository-error' },
       error,
     );
-    const files = endpointTargets(edges, relatedEdges(change)).map(
+    const files = endpointTargets(edges, relatedEdges(change), change.relate?.restore).map(
       (target) => taskNodeRootRef(target).filePath,
     );
     return failed({ type: 'io-error', cause: 'repository-error', contentState: 'unknown' }, [

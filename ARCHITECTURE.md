@@ -447,8 +447,8 @@ a block ID. The [dependency graph](src/tasks/domain/taskDependencies.ts) project
 tasks, including a link written on only one line. Related links never block a task or count
 toward blocker filters. Add and remove go through the `relate` edit of the
 [native dependency planner](src/tasks/application/taskDependencyEdits.ts), which writes both
-endpoints atomically and carries undo. A missing related ID is removed from the current line
-only. [Inspector dependencies](src/panels/right/InspectorDependencies.ts) render the Related
+endpoints atomically. Undo of a removal puts back the exact `🧷` lists on the lines that
+changed, without allocating IDs. A missing related ID is removed from the current line only. [Inspector dependencies](src/panels/right/InspectorDependencies.ts) render the Related
 section in the panel and the task modal. The public API, MCP, Command mode and Rules do not
 expose related links yet.
 

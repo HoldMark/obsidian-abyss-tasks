@@ -21,9 +21,13 @@ export function taskRemovalInverse(result: TaskCommandResult): TaskCommand | und
 
 type TaskCommandOutcome = Extract<TaskCommandResult, { type: 'ok' }>['outcome'];
 
-/** A removed pair is restored by linking it again; a dropped dangling ID has no inverse. */
+/** A related removal puts back only the exact lists it changed; it never links anew. */
 function relatedRemovalInverse(outcome: TaskCommandOutcome): TaskCommand | undefined {
-  if (outcome.type !== 'related' || outcome.change !== 'removed' || outcome.b === undefined)
+  if (
+    outcome.type !== 'related' ||
+    outcome.change !== 'removed' ||
+    outcome.removalRecovery === undefined
+  )
     return undefined;
-  return { type: 'add-related', a: outcome.a.target, b: outcome.b.target };
+  return { type: 'restore-related', recovery: outcome.removalRecovery };
 }

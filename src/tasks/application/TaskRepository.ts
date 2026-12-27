@@ -70,7 +70,8 @@ export type TaskEditCommand =
             | 'reverse-dependency'
             | 'add-related'
             | 'remove-related'
-            | 'remove-related-id';
+            | 'remove-related-id'
+            | 'restore-related';
         }
     >
   | {

@@ -2028,7 +2028,7 @@ describe('related commands', () => {
       b: target(h, 'B'),
     });
     const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
-    expect(inverse.type).toBe('add-related');
+    expect(inverse.type).toBe('restore-related');
     expect((await h.application.execute(inverse)).type).toBe('ok');
     expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
   });
@@ -2042,6 +2042,89 @@ describe('related commands', () => {
     });
     expect(result.type).toBe('ok');
     expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('removes a link from a line whose 🆔 is duplicated by a copied task', async () => {
+    const markdown = '- [ ] S one 🆔 s 🧷 t\n- [ ] S two 🆔 s 🧷 t\n- [ ] T 🆔 t\n';
+    for (const [a, b] of [
+      ['T', 'S one'],
+      ['S one', 'T'],
+    ] as const) {
+      const h = await harness({ 'tasks.md': markdown });
+      const result = await h.application.execute({
+        type: 'remove-related',
+        a: target(h, a),
+        b: target(h, b),
+      });
+      expect(result.type).toBe('ok');
+      expect(await h.read()).toBe('- [ ] S one 🆔 s\n- [ ] S two 🆔 s 🧷 t\n- [ ] T 🆔 t\n');
+    }
+  });
+
+  it('keeps a duplicated 🆔 in the peer list, which would also unlink the copy', async () => {
+    const markdown = '- [ ] S one 🆔 s\n- [ ] S two 🆔 s\n- [ ] T 🆔 t 🧷 s\n';
+    const h = await harness({ 'tasks.md': markdown });
+    const result = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'T'),
+      b: target(h, 'S one'),
+    });
+    expect(result.type).toBe('invalid');
+    expect(await h.read()).toBe(markdown);
+  });
+
+  it('undoes a one-sided removal on the changed line only, without a new 🆔', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🧷 b\n', 'b.md': '- [ ] B 🆔 b\n' });
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'B'),
+      b: target(h, 'A'),
+    });
+    expect(await h.read()).toBe('- [ ] A\n');
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    expect((await h.application.execute(inverse)).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🧷 b\n');
+    expect(await h.read('b.md')).toBe('- [ ] B 🆔 b\n');
+  });
+
+  it('undoes a removal with the original related order and spacing', async () => {
+    const markdown = '- [ ] A 🆔 a 🧷 b ,c\n- [ ] B 🆔 b 🧷 a\n- [ ] C 🆔 c 🧷 a\n';
+    const h = await harness({ 'tasks.md': markdown });
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 c\n- [ ] B 🆔 b\n- [ ] C 🆔 c 🧷 a\n');
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    expect((await h.application.execute(inverse)).type).toBe('ok');
+    expect(await h.read()).toBe(markdown);
+  });
+
+  it('undoes dropping a missing related id', async () => {
+    const markdown = '- [ ] A 🆔 a 🧷 gone, b\n- [ ] B 🆔 b 🧷 a\n';
+    const h = await harness({ 'tasks.md': markdown });
+    const removed = await h.application.execute({
+      type: 'remove-related-id',
+      target: target(h, 'A'),
+      id: 'gone',
+    });
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    expect((await h.application.execute(inverse)).type).toBe('ok');
+    expect(await h.read()).toBe(markdown);
+  });
+
+  it('refuses an Undo after the line changed again', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n- [ ] C 🆔 c\n' });
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    await h.application.execute({ type: 'add-related', a: target(h, 'A'), b: target(h, 'C') });
+    expect((await h.application.execute(inverse)).type).not.toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 c\n- [ ] B 🆔 b\n- [ ] C 🆔 c 🧷 a\n');
   });
 
   it('rejects a self link and an id the line does not declare', async () => {

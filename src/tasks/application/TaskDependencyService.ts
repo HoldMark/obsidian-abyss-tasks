@@ -3,6 +3,7 @@ import type {
   DependencyCommandOutcome,
   DependencyRemovalRecovery,
   DependencySubtaskCreationOutcome,
+  RelatedRemovalRecovery,
   ReverseDependencyCommand,
   TaskCommand,
   TaskCommandResult,
@@ -313,8 +314,10 @@ async function executeRelated(
   command: RelatedCommand,
 ): Promise<TaskCommandResult> {
   if (command.type === 'remove-related-id') return await removeRelatedId(context, command);
+  if (command.type === 'restore-related') return await restoreRelated(context, command);
   const pair = { a: command.a, b: command.b };
   const adding = command.type === 'add-related';
+  const before = [lineState(context, command.a), lineState(context, command.b)];
   const result = await applyDependencyEdit(context, {
     add: [],
     remove: [],
@@ -324,10 +327,87 @@ async function executeRelated(
   const a = currentOccurrence(context, result.current(command.a));
   const b = currentOccurrence(context, result.current(command.b));
   if (a === undefined || b === undefined) return ioError();
+  const recovery = adding ? undefined : relatedRecovery(context, before, [a.target, b.target]);
   return {
     type: 'ok',
     changed: result.changed,
-    outcome: { type: 'related', change: adding ? 'added' : 'removed', a, b },
+    outcome: {
+      type: 'related',
+      change: adding ? 'added' : 'removed',
+      a,
+      b,
+      ...(recovery === undefined ? {} : { removalRecovery: recovery }),
+    },
+  };
+}
+
+interface RelatedLineState {
+  readonly ids: readonly string[];
+  readonly source: string;
+}
+
+function lineState(context: DependencyContext, target: TaskNodeRef): RelatedLineState | undefined {
+  const node = context.queries
+    .listNodes()
+    .find((entry) => sameTaskNodeRef(entry.target, target))?.node;
+  return node === undefined ? undefined : { ids: [...node.relatedTo], source: taskLine(node) };
+}
+
+/** Undo evidence for exactly the lines whose `🧷` list the committed removal changed. */
+function relatedRecovery(
+  context: DependencyContext,
+  before: ReadonlyArray<RelatedLineState | undefined>,
+  after: readonly TaskNodeRef[],
+): RelatedRemovalRecovery | undefined {
+  const lines = after.flatMap((target, index) => {
+    const previous = before[index];
+    const current = lineState(context, target);
+    if (previous === undefined || current === undefined) return [];
+    if (sameIds(previous.ids, current.ids)) return [];
+    return [
+      {
+        target,
+        beforeIds: previous.ids,
+        afterIds: current.ids,
+        source: { before: previous.source, after: current.source },
+      },
+    ];
+  });
+  return lines.length === 0 ? undefined : { lines };
+}
+
+async function restoreRelated(
+  context: DependencyContext,
+  command: Extract<RelatedCommand, { readonly type: 'restore-related' }>,
+): Promise<TaskCommandResult> {
+  const lines = command.recovery.lines;
+  if (
+    lines.length === 0 ||
+    !lines.every(({ beforeIds, afterIds }) => [...beforeIds, ...afterIds].every(isTaskDependencyId))
+  )
+    return invalidTaskTarget('related-to');
+  const result = await applyDependencyEdit(context, {
+    add: [],
+    remove: [],
+    relate: {
+      add: [],
+      remove: [],
+      restore: lines.map(({ target, beforeIds, afterIds, source }) => ({
+        target,
+        from: afterIds,
+        to: beforeIds,
+        source,
+      })),
+    },
+  });
+  if (result.type !== 'ok') return result.result;
+  const restored = lines.map(({ target }) => currentOccurrence(context, result.current(target)));
+  const [a, b] = restored;
+  if (a === undefined || restored.some((entry) => entry === undefined)) return ioError();
+  return {
+    type: 'ok',
+    changed: result.changed,
+    outcome: { type: 'related', change: 'restored', a, ...(b === undefined ? {} : { b }) },
   };
 }
 
@@ -356,13 +436,22 @@ async function removeRelatedId(
   );
   if (result.type !== 'committed') return terminal(result);
   const fresh = committedNode(result, node.target);
-  return fresh === undefined
-    ? ioError()
-    : {
-        type: 'ok',
-        changed: result.changed,
-        outcome: { type: 'related', change: 'removed', a: occurrence(fresh) },
-      };
+  if (fresh === undefined) return ioError();
+  const removalRecovery: RelatedRemovalRecovery = {
+    lines: [
+      {
+        target: fresh.target,
+        beforeIds: [...node.node.relatedTo],
+        afterIds: [...fresh.node.relatedTo],
+        source: { before: taskLine(node.node), after: taskLine(fresh.node) },
+      },
+    ],
+  };
+  return {
+    type: 'ok',
+    changed: result.changed,
+    outcome: { type: 'related', change: 'removed', a: occurrence(fresh), removalRecovery },
+  };
 }
 
 function completionPredecessor(

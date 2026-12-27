@@ -55,6 +55,17 @@ const cases = {
     command: { type: 'remove-related-id', target: child, id: 'id' },
     target: undefined,
   },
+  'restore-related': {
+    command: {
+      type: 'restore-related',
+      recovery: {
+        lines: [
+          { target: child, beforeIds: ['id'], afterIds: [], source: { before: 'b', after: 'a' } },
+        ],
+      },
+    },
+    target: undefined,
+  },
   'reverse-dependency': {
     command: { type: 'reverse-dependency', blocker: parent, dependent: child, dependencyId: 'id' },
     target: undefined,

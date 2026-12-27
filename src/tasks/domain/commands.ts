@@ -113,6 +113,8 @@ export type TaskCommand =
   | { readonly type: 'remove-related'; readonly a: TaskNodeRef; readonly b: TaskNodeRef }
   /** Drop one declared `🧷` ID from a single line, for a missing or ambiguous peer. */
   | { readonly type: 'remove-related-id'; readonly target: TaskNodeRef; readonly id: string }
+  /** Put back the exact `🧷` lists a related removal changed; never links anything new. */
+  | { readonly type: 'restore-related'; readonly recovery: RelatedRemovalRecovery }
   | { readonly type: 'reschedule'; readonly ref: TaskRef; readonly date: LocalDate }
   | { readonly type: 'shift-schedule'; readonly ref: TaskRef; readonly days: number }
   | {
@@ -184,6 +186,22 @@ export interface DependencyRemovalRecovery {
   };
 }
 
+/** One line a related removal changed, keyed by its post-removal occurrence. */
+export interface RelatedLineRecovery {
+  readonly target: TaskNodeRef;
+  readonly beforeIds: readonly string[];
+  readonly afterIds: readonly string[];
+  /** Exact task-line bytes around the committed removal; transient Undo evidence only. */
+  readonly source: {
+    readonly before: string;
+    readonly after: string;
+  };
+}
+
+export interface RelatedRemovalRecovery {
+  readonly lines: readonly RelatedLineRecovery[];
+}
+
 export interface ReverseDependencyCommand {
   readonly type: 'reverse-dependency';
   readonly blocker: TaskNodeRef;
@@ -202,9 +220,10 @@ export interface DependencyCommandOutcome {
 
 interface RelatedCommandOutcome {
   readonly type: 'related';
-  readonly change: 'added' | 'removed';
+  readonly change: 'added' | 'removed' | 'restored';
   readonly a: TaskOccurrenceResult;
   readonly b?: TaskOccurrenceResult;
+  readonly removalRecovery?: RelatedRemovalRecovery;
 }
 
 export interface DependencySubtaskCreationOutcome {

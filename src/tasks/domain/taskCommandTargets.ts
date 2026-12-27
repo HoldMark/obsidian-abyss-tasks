@@ -22,6 +22,7 @@ type RootlessCommand = Extract<
       | 'add-related'
       | 'remove-related'
       | 'remove-related-id'
+      | 'restore-related'
       | 'start-tracking'
       | 'stop-tracking';
   }
@@ -46,14 +47,15 @@ function isRootless(command: TaskCommand): command is RootlessCommand {
 
 export type RelatedCommand = Extract<
   TaskCommand,
-  { type: 'add-related' | 'remove-related' | 'remove-related-id' }
+  { type: 'add-related' | 'remove-related' | 'remove-related-id' | 'restore-related' }
 >;
 
 export function isRelatedCommand(command: TaskCommand): command is RelatedCommand {
   return (
     command.type === 'add-related' ||
     command.type === 'remove-related' ||
-    command.type === 'remove-related-id'
+    command.type === 'remove-related-id' ||
+    command.type === 'restore-related'
   );
 }
 
