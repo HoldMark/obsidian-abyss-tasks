@@ -107,6 +107,12 @@ export type TaskCommand =
       readonly dependent: TaskNodeRef;
       readonly recovery: DependencyRemovalRecovery;
     }
+  /** Link two tasks both ways: each line lists the other's ID after `🧷`. */
+  | { readonly type: 'add-related'; readonly a: TaskNodeRef; readonly b: TaskNodeRef }
+  /** Unlink two tasks on whichever lines declare the link. */
+  | { readonly type: 'remove-related'; readonly a: TaskNodeRef; readonly b: TaskNodeRef }
+  /** Drop one declared `🧷` ID from a single line, for a missing or ambiguous peer. */
+  | { readonly type: 'remove-related-id'; readonly target: TaskNodeRef; readonly id: string }
   | { readonly type: 'reschedule'; readonly ref: TaskRef; readonly date: LocalDate }
   | { readonly type: 'shift-schedule'; readonly ref: TaskRef; readonly days: number }
   | {
@@ -194,6 +200,13 @@ export interface DependencyCommandOutcome {
   readonly removalRecovery?: DependencyRemovalRecovery;
 }
 
+export interface RelatedCommandOutcome {
+  readonly type: 'related';
+  readonly change: 'added' | 'removed';
+  readonly a: TaskOccurrenceResult;
+  readonly b?: TaskOccurrenceResult;
+}
+
 export interface DependencySubtaskCreationOutcome {
   readonly type: 'dependency-subtask';
   readonly change: 'created';
@@ -225,6 +238,7 @@ export interface TimeEntryRemovalRecovery {
 export type TaskCommandOutcome =
   | TaskHierarchyOutcome
   | DependencyCommandOutcome
+  | RelatedCommandOutcome
   | DependencySubtaskCreationOutcome
   | {
       readonly type: 'task';

@@ -20,6 +20,7 @@ import { TaskLocator } from '../../src/tasks/infrastructure/markdown/TaskLocator
 import { TaskMarkdownCodec } from '../../src/tasks/infrastructure/markdown/TaskMarkdownCodec';
 import { ObsidianTaskRepository } from '../../src/tasks/infrastructure/obsidian/ObsidianTaskRepository';
 import { rebuildTaskSelection } from '../../src/ui/taskSelection';
+import { taskRemovalInverse } from '../../src/ui/taskUndoNotice';
 import { canonicalStatusCatalog, createAppWithFiles, deferred, expectDefined } from '../helpers';
 
 const indexes: TaskIndex[] = [];
@@ -1987,4 +1988,77 @@ it('keeps defensive strict rejection out of dependency command results', async (
       dependent: h.node('Dependent').target,
     }),
   ).toEqual({ type: 'invalid', issues: [{ code: 'invalid-target', field: 'target' }] });
+});
+
+describe('related commands', () => {
+  const target = (h: Awaited<ReturnType<typeof harness>>, title: string) => h.node(title).target;
+
+  it('adds and removes a pair and reports a related outcome', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a\n- [ ] B 🆔 b\n' });
+    const added = await h.application.execute({
+      type: 'add-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    expect(added).toMatchObject({
+      type: 'ok',
+      changed: true,
+      outcome: {
+        type: 'related',
+        change: 'added',
+        a: { root: { title: 'A' } },
+        b: { root: { title: 'B' } },
+      },
+    });
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'B'),
+      b: target(h, 'A'),
+    });
+    expect(removed).toMatchObject({ type: 'ok', outcome: { type: 'related', change: 'removed' } });
+    expect(await h.read()).toBe('- [ ] A 🆔 a\n- [ ] B 🆔 b\n');
+  });
+
+  it('offers an inverse that re-adds a removed pair', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n' });
+    const removed = await h.application.execute({
+      type: 'remove-related',
+      a: target(h, 'A'),
+      b: target(h, 'B'),
+    });
+    const inverse = expectDefined(taskRemovalInverse(removed), 'inverse');
+    expect(inverse.type).toBe('add-related');
+    expect((await h.application.execute(inverse)).type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('drops a missing related id from one line', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a 🧷 gone, b\n- [ ] B 🆔 b 🧷 a\n' });
+    const result = await h.application.execute({
+      type: 'remove-related-id',
+      target: target(h, 'A'),
+      id: 'gone',
+    });
+    expect(result.type).toBe('ok');
+    expect(await h.read()).toBe('- [ ] A 🆔 a 🧷 b\n- [ ] B 🆔 b 🧷 a\n');
+  });
+
+  it('rejects a self link and an id the line does not declare', async () => {
+    const h = await harness({ 'tasks.md': '- [ ] A 🆔 a\n' });
+    expect(
+      (await h.application.execute({ type: 'add-related', a: target(h, 'A'), b: target(h, 'A') }))
+        .type,
+    ).toBe('invalid');
+    expect(
+      (
+        await h.application.execute({
+          type: 'remove-related-id',
+          target: target(h, 'A'),
+          id: 'absent',
+        })
+      ).type,
+    ).toBe('invalid');
+    expect(await h.read()).toBe('- [ ] A 🆔 a\n');
+  });
 });

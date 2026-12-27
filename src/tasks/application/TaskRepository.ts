@@ -64,7 +64,13 @@ export type TaskEditCommand =
       | { readonly type: 'start-tracking' | 'stop-tracking' }
       | {
           readonly type:
-            'add-dependency' | 'remove-dependency' | 'restore-dependency' | 'reverse-dependency';
+            | 'add-dependency'
+            | 'remove-dependency'
+            | 'restore-dependency'
+            | 'reverse-dependency'
+            | 'add-related'
+            | 'remove-related'
+            | 'remove-related-id';
         }
     >
   | {

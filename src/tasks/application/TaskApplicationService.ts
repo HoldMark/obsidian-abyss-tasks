@@ -13,6 +13,7 @@ import { parseRecurrenceRule } from '../domain/recurrence';
 import { type StatusCatalog } from '../domain/StatusCatalog';
 import {
   isOwnedLineTarget,
+  isRelatedCommand,
   taskCommandMutationTarget as mutationTargetForCommand,
   rebaseTaskCommand as rebaseCommandRoot,
   rebaseTaskNode as rebaseStatusTarget,
@@ -262,10 +263,20 @@ type DependencyCommand = Extract<
       | 'remove-dependency'
       | 'restore-dependency'
       | 'reverse-dependency'
+      | 'add-related'
+      | 'remove-related'
+      | 'remove-related-id'
       | 'create-dependency-subtask';
   }
 >;
 type TrackingCommand = Extract<TaskCommand, { readonly type: 'start-tracking' | 'stop-tracking' }>;
+
+/** Blocker and related links are planned by the dependency service, never by a single root write. */
+function isDependencyServiceCommand(
+  command: TaskCommand,
+): command is Exclude<DependencyCommand, { readonly type: 'create-dependency-subtask' }> {
+  return isRelatedCommand(command) || 'dependent' in command;
+}
 type ExistingTaskCommand = Exclude<
   TaskCommand,
   TaskHierarchyCommand | DependencyCommand | TrackingCommand | { readonly type: 'create' }
@@ -1129,7 +1140,8 @@ export class TaskApplicationService
       ).execute(command);
     const restorationIssues = subtaskRestorationIssues(command);
     if (restorationIssues.length > 0) return invalidTaskResult(restorationIssues);
-    if ('dependent' in command) return await this.dependencies_abyssPrivate.execute(command);
+    if (isDependencyServiceCommand(command))
+      return await this.dependencies_abyssPrivate.execute(command);
     const inputIssue = multilineInputIssue(command);
     if (inputIssue != null) return inputIssue;
     const settings = snapshotBehaviorSettings(this.behaviorSettings_abyssPrivate);

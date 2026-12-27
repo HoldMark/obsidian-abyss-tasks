@@ -48,6 +48,13 @@ const cases = {
     command: { type: 'remove-dependency', dependent: child, dependencyId: 'id' },
     target: undefined,
   },
+  // Related links write both endpoints through the dependency planner, so no single root owns them.
+  'add-related': { command: { type: 'add-related', a: parent, b: child }, target: undefined },
+  'remove-related': { command: { type: 'remove-related', a: parent, b: child }, target: undefined },
+  'remove-related-id': {
+    command: { type: 'remove-related-id', target: child, id: 'id' },
+    target: undefined,
+  },
   'reverse-dependency': {
     command: { type: 'reverse-dependency', blocker: parent, dependent: child, dependencyId: 'id' },
     target: undefined,

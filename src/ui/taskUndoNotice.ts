@@ -16,5 +16,14 @@ export function taskRemovalInverse(result: TaskCommandResult): TaskCommand | und
       dependent: outcome.dependent.target,
       recovery: outcome.removalRecovery,
     };
-  return undefined;
+  return relatedRemovalInverse(outcome);
+}
+
+type TaskCommandOutcome = Extract<TaskCommandResult, { type: 'ok' }>['outcome'];
+
+/** A removed pair is restored by linking it again; a dropped dangling ID has no inverse. */
+function relatedRemovalInverse(outcome: TaskCommandOutcome): TaskCommand | undefined {
+  if (outcome.type !== 'related' || outcome.change !== 'removed' || outcome.b === undefined)
+    return undefined;
+  return { type: 'add-related', a: outcome.a.target, b: outcome.b.target };
 }

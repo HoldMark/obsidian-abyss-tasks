@@ -9,7 +9,12 @@ import type {
   TaskOccurrenceResult,
 } from '../domain/commands';
 import { dependencySubtaskChild } from '../domain/dependencySubtaskProof';
-import { taskNodeRootRef as rootRef, taskNodeChain } from '../domain/taskCommandTargets';
+import {
+  isRelatedCommand,
+  taskNodeRootRef as rootRef,
+  taskNodeChain,
+  type RelatedCommand,
+} from '../domain/taskCommandTargets';
 import {
   buildTaskDependencyGraph,
   enumerateTaskNodes,
@@ -62,16 +67,18 @@ import type {
   TaskRepositoryResult,
 } from './TaskRepository';
 
-type DependencyCommand = Extract<
-  TaskCommand,
-  {
-    readonly type:
-      'add-dependency' | 'remove-dependency' | 'restore-dependency' | 'reverse-dependency';
-  }
->;
+type DependencyCommand =
+  | Extract<
+      TaskCommand,
+      {
+        readonly type:
+          'add-dependency' | 'remove-dependency' | 'restore-dependency' | 'reverse-dependency';
+      }
+    >
+  | RelatedCommand;
 type MetadataCommand = Extract<
   TaskEditCommand,
-  { readonly type: 'set-dependency-id' | 'set-depends-on' }
+  { readonly type: 'set-dependency-id' | 'set-depends-on' | 'set-related-to' }
 >;
 interface ResolvedNode extends TaskNodeSnapshot {
   readonly basis: RootReconciliationBasis;
@@ -80,7 +87,10 @@ interface ResolvedNode extends TaskNodeSnapshot {
 type NodeResolution = { readonly node: ResolvedNode } | { readonly result: TaskCommandResult };
 type Rebase = Extract<TaskRepositoryResult, { readonly type: 'rebased' }>;
 type AddCommand = Extract<DependencyCommand, { readonly type: 'add-dependency' }>;
-type ChangeCommand = Exclude<DependencyCommand, AddCommand | ReverseDependencyCommand>;
+type ChangeCommand = Exclude<
+  DependencyCommand,
+  AddCommand | ReverseDependencyCommand | RelatedCommand
+>;
 interface DeclaredIdsChange {
   readonly dependencyId: string;
   readonly change: 'removed' | 'restored';
@@ -283,6 +293,7 @@ async function executeDependency(
   command: DependencyCommand,
 ): Promise<TaskCommandResult> {
   try {
+    if (isRelatedCommand(command)) return await executeRelated(context, command);
     if (command.type === 'reverse-dependency') return await reverse(context, command);
     return command.type === 'add-dependency'
       ? await add(context, command)
@@ -295,6 +306,63 @@ async function executeDependency(
     });
     return ioError();
   }
+}
+
+async function executeRelated(
+  context: DependencyContext,
+  command: RelatedCommand,
+): Promise<TaskCommandResult> {
+  if (command.type === 'remove-related-id') return await removeRelatedId(context, command);
+  const pair = { a: command.a, b: command.b };
+  const adding = command.type === 'add-related';
+  const result = await applyDependencyEdit(context, {
+    add: [],
+    remove: [],
+    relate: adding ? { add: [pair], remove: [] } : { add: [], remove: [pair] },
+  });
+  if (result.type !== 'ok') return result.result;
+  const a = currentOccurrence(context, result.current(command.a));
+  const b = currentOccurrence(context, result.current(command.b));
+  if (a === undefined || b === undefined) return ioError();
+  return {
+    type: 'ok',
+    changed: result.changed,
+    outcome: { type: 'related', change: adding ? 'added' : 'removed', a, b },
+  };
+}
+
+function currentOccurrence(
+  context: DependencyContext,
+  target: TaskNodeRef | undefined,
+): TaskOccurrenceResult | undefined {
+  if (target === undefined) return undefined;
+  const node = context.queries.listNodes().find((entry) => sameTaskNodeRef(entry.target, target));
+  return node === undefined ? undefined : occurrence(node);
+}
+
+async function removeRelatedId(
+  context: DependencyContext,
+  command: Extract<RelatedCommand, { readonly type: 'remove-related-id' }>,
+): Promise<TaskCommandResult> {
+  if (!isTaskDependencyId(command.id)) return invalidTaskTarget('related-to');
+  const resolved = resolve(context, command.target);
+  if ('result' in resolved) return resolved.result;
+  const node = resolved.node;
+  if (!node.node.relatedTo.includes(command.id)) return invalidTaskTarget('related-to');
+  const ids = node.node.relatedTo.filter((id) => id !== command.id);
+  const result = await edit(
+    context,
+    request(node, { type: 'set-related-to', target: node.target, ids }),
+  );
+  if (result.type !== 'committed') return terminal(result);
+  const fresh = committedNode(result, node.target);
+  return fresh === undefined
+    ? ioError()
+    : {
+        type: 'ok',
+        changed: result.changed,
+        outcome: { type: 'related', change: 'removed', a: occurrence(fresh) },
+      };
 }
 
 function completionPredecessor(
