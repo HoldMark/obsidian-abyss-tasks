@@ -440,6 +440,18 @@ through the same FIFO queue. Both modes support `dryRun`. Command and MCP use v1
 back each changed dependent.
 [Public API tests](test/public-api-dependencies.test.ts) · [MCP tests](test/mcp-tasks.test.ts)
 
+### Related tasks
+
+A related link is symmetric and is stored as `🧷 id` on both task lines, after `⛔` and before
+a block ID. The [dependency graph](src/tasks/domain/taskDependencies.ts) projects it for both
+tasks, including a link written on only one line. Related links never block a task or count
+toward blocker filters. Add and remove go through the `relate` edit of the
+[native dependency planner](src/tasks/application/taskDependencyEdits.ts), which writes both
+endpoints atomically and carries undo. A missing related ID is removed from the current line
+only. [Inspector dependencies](src/panels/right/InspectorDependencies.ts) render the Related
+section in the panel and the task modal. The public API, MCP, Command mode and Rules do not
+expose related links yet.
+
 ### Local MCP clients
 
 [MCP settings](src/mcp/settings.ts) control a desktop [HTTP listener](src/mcp/http.ts)

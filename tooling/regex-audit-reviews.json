@@ -14,7 +14,7 @@
     },
     "sourceHash": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
     "analyzer": {
@@ -64,7 +64,7 @@
     },
     "sourceHash": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "src/markdown/inlineCode.ts": "b3574f0900f7467ce11de9cf4854c39882289bc716922d2f4a8f5f6b728bec7c",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
@@ -114,7 +114,7 @@
     },
     "sourceHash": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "src/markdown/inlineCode.ts": "b3574f0900f7467ce11de9cf4854c39882289bc716922d2f4a8f5f6b728bec7c",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
@@ -164,7 +164,7 @@
     },
     "sourceHash": "16a794efdac2bd03066d334a4193f7f5f488b9622c76cf81c649a479e5121643",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
     "analyzer": {
@@ -213,7 +213,7 @@
     },
     "sourceHash": "16a794efdac2bd03066d334a4193f7f5f488b9622c76cf81c649a479e5121643",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
     "analyzer": {
@@ -262,7 +262,7 @@
     },
     "sourceHash": "2c1b42c281344db4c06d004cbcd5f5f65aa43aae27b09e86d88018b12735b41c",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
     "analyzer": {
@@ -299,9 +299,9 @@
   {
     "finding": {
       "file": "src/tasks/domain/taskLineSourceModel.ts",
-      "line": 125,
+      "line": 127,
       "column": 34,
-      "endLine": 125,
+      "endLine": 127,
       "endColumn": 77,
       "ruleId": "regexp/no-super-linear-backtracking",
       "messageId": "trade",
@@ -309,9 +309,9 @@
       "raw": "const DEPENDS_ON_RE = new RegExp(`⛔\\\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\\\s)`, 'uy');",
       "unproven": false
     },
-    "sourceHash": "9e5c0e4aaf7188b9497d4d265a5ca0b25d1e8b66c0c5b2755422a7cc24d377e9",
+    "sourceHash": "5f6e9294498aa284b5c280da2a55a67f958fc0d0cf58ce9a424f9b2e74fab6c0",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
       "src/tasks/domain/taskLineAtomicRanges.ts": "2c1b42c281344db4c06d004cbcd5f5f65aa43aae27b09e86d88018b12735b41c",
       "src/tasks/domain/precedingCodePoint.ts": "0af685ac951cf133bff98c45f71f6b3d52ca5e87a63d92d9dee32be3a022f528",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
@@ -349,10 +349,61 @@
   },
   {
     "finding": {
+      "file": "src/tasks/domain/taskLineSourceModel.ts",
+      "line": 128,
+      "column": 34,
+      "endLine": 128,
+      "endColumn": 78,
+      "ruleId": "regexp/no-super-linear-backtracking",
+      "messageId": "trade",
+      "message": "The quantifier ' *' can exchange characters with ' *'. Using any string accepted by / +/, this can be exploited to cause at least polynomial backtracking. This is going to cause exponential backtracking resulting in exponential worst-case runtime behavior.",
+      "raw": "const RELATED_TO_RE = new RegExp(`🧷\\\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\\\s)`, 'uy');",
+      "unproven": false
+    },
+    "sourceHash": "5f6e9294498aa284b5c280da2a55a67f958fc0d0cf58ce9a424f9b2e74fab6c0",
+    "guards": {
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
+      "src/tasks/domain/taskLineAtomicRanges.ts": "2c1b42c281344db4c06d004cbcd5f5f65aa43aae27b09e86d88018b12735b41c",
+      "src/tasks/domain/precedingCodePoint.ts": "0af685ac951cf133bff98c45f71f6b3d52ca5e87a63d92d9dee32be3a022f528",
+      "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
+    },
+    "analyzer": {
+      "regexp": "3.3.3",
+      "redos": "4.6.2",
+      "options": {
+        "regexp/no-super-linear-backtracking": {
+          "report": "certain"
+        },
+        "regexp/no-super-linear-move": {
+          "report": "certain"
+        },
+        "redos/no-vulnerable": {
+          "timeout": 10000,
+          "cache": false,
+          "ignoreErrors": false
+        }
+      }
+    },
+    "disposition": "context-protected",
+    "reason": "This exact constructed related-task regex shares TASK_ID_SEQUENCE and the boundary with the reviewed dependency carrier, retains sticky uy flags and is entered at an explicitly discovered 🧷 carrier marker with lastIndex set by the source-model caller. Task IDs exclude whitespace and commas. The reported exchangeable ASCII spaces themselves satisfy the final (?=$|\\s) assertion: when a downstream clause rejects, backing off at the first exchanged whitespace allows the outer repetition to stop and accept that boundary, instead of enumerating every partition against a mandatory rejecting suffix. Five actual-public-parser families (4000/16000, killable four-second children) completed, including bare/spaced invalid suffixes, malformed comma chains and valid clauses; direct tests bind relatedTo, exact carrier end and unchanged authored spans. Finite CPU probes do not establish a universal whole-parser complexity bound.",
+    "tests": {
+      "accepting": [
+        "test/regex-audit.test.ts > accepts related carriers at whitespace and retains the exact authored suffix"
+      ],
+      "rejecting": [
+        "test/regex-audit.test.ts > rejects related carriers without an accepting whitespace or end boundary"
+      ],
+      "performance": [
+        "test/regex-audit.test.ts > bounds related public work with accepting or rejecting suffixes: %s"
+      ]
+    }
+  },
+  {
+    "finding": {
       "file": "src/tasks/infrastructure/markdown/TaskMarkdownCodec.ts",
-      "line": 275,
+      "line": 279,
       "column": 20,
-      "endLine": 275,
+      "endLine": 279,
       "endColumn": 48,
       "ruleId": "redos/no-vulnerable",
       "messageId": "",
@@ -360,10 +411,10 @@
       "raw": "const MD_LINK_RE = /\\[([^[\\]]+)\\]\\(([^)]+)\\)/gu;",
       "unproven": false
     },
-    "sourceHash": "0a9bfac9f3c5d5a61f9a054836b53298685d9feb238c6eb37b79f84f92bfcdd7",
+    "sourceHash": "59cc1f218f0bc2a7256fa94ff57e3624388a01c1c8630571dddbc1a7d3b1fded",
     "guards": {
-      "test/regex-audit.test.ts": "444d5f8576f2cb61692ad9135c209b7a428bd6248402fac4d74fceaeeaa89afe",
-      "src/tasks/domain/taskLineSourceModel.ts": "9e5c0e4aaf7188b9497d4d265a5ca0b25d1e8b66c0c5b2755422a7cc24d377e9",
+      "test/regex-audit.test.ts": "ec9cdbfc58f4b8f170d3f4b7897215994833eccaea1020ce46d7fa21a08f111e",
+      "src/tasks/domain/taskLineSourceModel.ts": "5f6e9294498aa284b5c280da2a55a67f958fc0d0cf58ce9a424f9b2e74fab6c0",
       "src/markdown/links.ts": "ccc66cd02760e1628ef3a0250064c1f70aa815cfbda7fac995c9fa53f3757ab3",
       "tooling/regex-audit-process.mjs": "8e741dff6bb995e4c08f299902acaeba4990c7a09e8413cbba89e5e14f8da5d3"
     },
@@ -385,7 +436,7 @@
       }
     },
     "disposition": "context-protected",
-    "reason": "Private collapseMarkdownLinks bounds MD_LINK_RE to the prefix ending at the last literal closing parenthesis, appending the untouched suffix. The public codec reaches it after the canonical source model. With no closer the regex receives an empty string, and bracket labels exclude competing nested openers. Direct codec output and actual-module CPU evidence cover the malformed-link family; no blanket parser safety is asserted. The killable public probe independently fingerprints its actual bounded process owner. The public API adds a transient semanticTransition option and adjusts prepared status-transition handling; the regex, its bounded input, and link call sites are unchanged. Field discovery still excludes protected link ranges before title assembly. The shortcut for fully matched fields requires empty atomic title ranges. The ranked insertion check now reads the first date in a lifecycle stamp token, which may end in a bounded time suffix; this audited pattern is unchanged.",
+    "reason": "Private collapseMarkdownLinks bounds MD_LINK_RE to the prefix ending at the last literal closing parenthesis, appending the untouched suffix. The public codec reaches it after the canonical source model. With no closer the regex receives an empty string, and bracket labels exclude competing nested openers. Direct codec output and actual-module CPU evidence cover the malformed-link family; no blanket parser safety is asserted. The killable public probe independently fingerprints its actual bounded process owner. The public API adds a transient semanticTransition option and adjusts prepared status-transition handling; the regex, its bounded input, and link call sites are unchanged. Field discovery still excludes protected link ranges before title assembly. The shortcut for fully matched fields requires empty atomic title ranges. The ranked insertion check now reads the first date in a lifecycle stamp token, which may end in a bounded time suffix; this audited pattern is unchanged. Related-task lists add a 🧷 carrier and a set-related-to line edit; the regex, its bounded input and link call sites are unchanged.",
     "tests": {
       "accepting": [
         "test/regex-audit.test.ts > accepts closed Markdown links through all audited public paths"

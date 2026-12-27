@@ -200,7 +200,7 @@ export interface DependencyCommandOutcome {
   readonly removalRecovery?: DependencyRemovalRecovery;
 }
 
-export interface RelatedCommandOutcome {
+interface RelatedCommandOutcome {
   readonly type: 'related';
   readonly change: 'added' | 'removed';
   readonly a: TaskOccurrenceResult;

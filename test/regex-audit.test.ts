@@ -673,4 +673,44 @@ describe('public caller evidence for reviewed diagnostics', () => {
     },
     CHILD_PROCESS_TIMEOUT_MS,
   );
+  it('accepts related carriers at whitespace and retains the exact authored suffix', () => {
+    for (const [input, ids, suffix] of [
+      ['- [ ] x 🧷 a,b   !', ['a', 'b'], ' !'],
+      ['- [ ] x 🧷 a , b , c!', ['a', 'b'], ' , c!'],
+    ] as const) {
+      const parsed = parseTaskLineSourceModel(input);
+      expect(parsed?.relatedTo).toEqual(ids);
+      const carrier = parsed?.carriers.find(({ kind }) => kind === 'related-to');
+      expect(carrier?.from).toBe(8);
+      if (carrier === undefined) throw new Error('Expected an accepted related carrier');
+      expect(input.slice(carrier.to)).toBe(suffix);
+      expect(parsed?.spans.map(({ from, to }) => input.slice(from, to)).join('')).toBe(input);
+    }
+  });
+  it('rejects related carriers without an accepting whitespace or end boundary', () => {
+    for (const input of ['- [ ] x 🧷 a,b!', '- [ ] x 🧷 a, !']) {
+      const parsed = parseTaskLineSourceModel(input);
+      expect(parsed?.relatedTo).toEqual([]);
+      expect(parsed?.carriers.filter(({ kind }) => kind === 'related-to')).toEqual([]);
+      expect(parsed?.spans.map(({ from, to }) => input.slice(from, to)).join('')).toBe(input);
+    }
+  });
+  it.each([
+    ["'- [ ] x 🧷 a,b'+' '.repeat(n)+'!'", (n: number) => [2, 'x !', n + 13]],
+    ["'- [ ] x 🧷 a'+',b   '.repeat(n)+'!'", (n: number) => [n + 1, 'x !', 5 * n + 11]],
+    ["'- [ ] x 🧷 a'+',b'.repeat(n)+'!'", () => [0, 'x', null]],
+    ["'- [ ] x 🧷 a'+' , b'.repeat(n)+'!'", (n: number) => [n, 'x , b!', 4 * n + 8]],
+    ["'- [ ] x 🧷 a,b'+' '.repeat(n)+',c!'", (n: number) => [2, 'x ,c!', n + 13]],
+  ])(
+    'bounds related public work with accepting or rejecting suffixes: %s',
+    async (input, expected) => {
+      const result = await publicGrowthScenario(
+        input,
+        "(() => {const p=parseTaskLineSourceModel(input);return JSON.stringify([p.relatedTo.length,p.markdownTitle,p.carriers.find(c=>c.kind==='related-to')?.to??null]);})()",
+      );
+      expect(result.outputs).toEqual([4000, 16000].map((n) => JSON.stringify(expected(n))));
+      expect(medianFourfoldRatio(result.samples)).toBeLessThan(8);
+    },
+    CHILD_PROCESS_TIMEOUT_MS,
+  );
 });
