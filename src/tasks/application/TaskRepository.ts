@@ -90,6 +90,13 @@ export type TaskEditCommand =
       /** Restore only a source line whose dependency edit reproduces the current line. */
       readonly restoreSource?: string;
     }
+  | {
+      readonly type: 'set-related-to';
+      readonly target: TaskNodeRef;
+      readonly ids: readonly string[];
+      /** Restore only a source line whose related-list edit reproduces the current line. */
+      readonly restoreSource?: string;
+    }
   | ({
       readonly type: 'add-subtask';
       readonly parent: TaskStatusTarget;
@@ -118,12 +125,19 @@ export function dependencyMetadataIssues(command: TaskEditCommand): readonly Tas
   if (command.type === 'set-depends-on' && !command.ids.every(isTaskDependencyId)) {
     return [{ code: 'invalid-target', field: 'depends-on' }];
   }
+  if (command.type === 'set-related-to' && !command.ids.every(isTaskDependencyId)) {
+    return [{ code: 'invalid-target', field: 'related-to' }];
+  }
   return [];
 }
 
 /** Storage metadata and tracking commands share the public target contract without exposing edits. */
 export function taskEditMutationTarget(command: TaskEditCommand): TaskMutationTarget {
-  if (command.type === 'set-dependency-id' || command.type === 'set-depends-on') {
+  if (
+    command.type === 'set-dependency-id' ||
+    command.type === 'set-depends-on' ||
+    command.type === 'set-related-to'
+  ) {
     return command.target;
   }
   if (command.type === 'add-time-entry') return command.parent;

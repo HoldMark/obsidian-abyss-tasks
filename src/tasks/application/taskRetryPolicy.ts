@@ -132,13 +132,17 @@ function restorationSource(node: TaskStatusSnapshot): string {
 
 type DependencyMetadataCommand = Extract<
   TaskEditCommand,
-  { readonly type: 'set-dependency-id' | 'set-depends-on' }
+  { readonly type: 'set-dependency-id' | 'set-depends-on' | 'set-related-to' }
 >;
 
 function isDependencyMetadataCommand(
   command: TaskEditCommand,
 ): command is DependencyMetadataCommand {
-  return command.type === 'set-dependency-id' || command.type === 'set-depends-on';
+  return (
+    command.type === 'set-dependency-id' ||
+    command.type === 'set-depends-on' ||
+    command.type === 'set-related-to'
+  );
 }
 
 function recurrenceOwnerUnchanged(
@@ -569,6 +573,7 @@ type ExactTargetCommand = Extract<
       | 'set-description'
       | 'set-dependency-id'
       | 'set-depends-on'
+      | 'set-related-to'
       | 'delete-subtask'
       | 'update-comment'
       | 'delete-comment'
@@ -592,6 +597,7 @@ const EXACT_TARGET_COMMAND_TYPES = new Set<TaskEditCommand['type']>([
   'set-description',
   'set-dependency-id',
   'set-depends-on',
+  'set-related-to',
   'delete-subtask',
   'update-comment',
   'delete-comment',
@@ -667,8 +673,9 @@ function dependencyMetadataPreconditionHolds(
   previous: TaskStatusSnapshot,
   current: TaskStatusSnapshot,
 ): boolean {
-  return command.type === 'set-dependency-id'
-    ? previous.dependencyId === current.dependencyId
+  if (command.type === 'set-dependency-id') return previous.dependencyId === current.dependencyId;
+  return command.type === 'set-related-to'
+    ? sameIds(previous.relatedTo, current.relatedTo)
     : sameIds(previous.dependsOn, current.dependsOn);
 }
 

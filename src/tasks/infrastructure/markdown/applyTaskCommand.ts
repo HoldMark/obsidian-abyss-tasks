@@ -268,33 +268,51 @@ function dependencyPlan(command: TaskEditCommand): CommandPlan | undefined {
       requestedFields: [],
     };
   }
+  if (command.type === 'set-related-to') {
+    return {
+      edits: [{ type: 'set-related-to', values: command.ids }],
+      requestedFields: [],
+    };
+  }
   return undefined;
+}
+
+type DependencyListField = 'depends-on' | 'related-to';
+
+function dependencyList(line: ParsedTaskLine, field: DependencyListField): readonly string[] {
+  return field === 'depends-on' ? line.dependsOn : line.relatedTo;
+}
+
+function dependencyListEdit(field: DependencyListField, values: readonly string[]): LineEdit {
+  return field === 'depends-on'
+    ? { type: 'set-depends-on', values }
+    : { type: 'set-related-to', values };
+}
+
+function sameIdList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
 function restoreDependencySource(
   codec: TaskMarkdownCodec,
   current: ParsedTaskLine,
   source: string,
-  ids: readonly string[],
+  { ids, field }: { readonly ids: readonly string[]; readonly field: DependencyListField },
 ): LineEditResult {
   const before = isSingleLineText(source)
     ? codec.parseLine(source, { filePath: '', line: 0 })
     : null;
-  if (
-    before?.dependsOn.length !== ids.length ||
-    !before.dependsOn.every((id, index) => id === ids[index])
-  )
-    return invalidTaskTarget('depends-on');
-  const removed = codec.applyLineEdit(source, {
-    type: 'set-depends-on',
-    values: current.dependsOn,
-  });
+  if (before == null || !sameIdList(dependencyList(before, field), ids))
+    return invalidTaskTarget(field);
+  const removed = codec.applyLineEdit(
+    source,
+    dependencyListEdit(field, dependencyList(current, field)),
+  );
   // Undo must reproduce the current line. Redo can start from hand-written
   // spacing, so also accept the exact result of the forward metadata edit.
   if (removed.type === 'invalid' || removed.content !== current.original) {
-    const forward = codec.applyLineEdit(current.original, { type: 'set-depends-on', values: ids });
-    if (forward.type === 'invalid' || forward.content !== source)
-      return invalidTaskTarget('depends-on');
+    const forward = codec.applyLineEdit(current.original, dependencyListEdit(field, ids));
+    if (forward.type === 'invalid' || forward.content !== source) return invalidTaskTarget(field);
   }
   return { type: source === current.original ? 'unchanged' : 'changed', content: source };
 }
@@ -405,8 +423,14 @@ export function applyTaskCommand(
 ): LineEditResult {
   const parsed = codec.parseLine(sourceLine, { filePath: '', line: 0 });
   if (parsed == null) return invalidTaskSyntax();
-  if (command.type === 'set-depends-on' && command.restoreSource !== undefined)
-    return restoreDependencySource(codec, parsed, command.restoreSource, command.ids);
+  if (
+    (command.type === 'set-depends-on' || command.type === 'set-related-to') &&
+    command.restoreSource !== undefined
+  )
+    return restoreDependencySource(codec, parsed, command.restoreSource, {
+      ids: command.ids,
+      field: command.type === 'set-depends-on' ? 'depends-on' : 'related-to',
+    });
   const plan = commandPlan(parsed, command);
   return 'type' in plan ? plan : codec.applyLineEdits(sourceLine, plan.edits, plan.requestedFields);
 }

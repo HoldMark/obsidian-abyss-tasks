@@ -350,6 +350,16 @@ describe('prepareRetry', () => {
       unchanged: (root: TaskSnapshot): TaskSnapshot => ({ ...root, dependsOn: ['old', 'old'] }),
       changed: (root: TaskSnapshot): TaskSnapshot => ({ ...root, dependsOn: ['external'] }),
     },
+    {
+      name: 'related-to ids',
+      command: (base: TaskSnapshot): TaskEditRequest['command'] => ({
+        type: 'set-related-to',
+        target: { type: 'task', ref: base.ref },
+        ids: ['next'],
+      }),
+      unchanged: (root: TaskSnapshot): TaskSnapshot => ({ ...root, relatedTo: ['old'] }),
+      changed: (root: TaskSnapshot): TaskSnapshot => ({ ...root, relatedTo: ['external'] }),
+    },
   ])(
     'rebases $name edits only while the authored metadata is unchanged',
     ({ command, unchanged, changed }) => {

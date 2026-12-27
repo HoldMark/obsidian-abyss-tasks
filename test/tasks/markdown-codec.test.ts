@@ -146,6 +146,42 @@ describe('TaskMarkdownCodec', () => {
       });
     });
 
+    it('writes related lists through the task command and restores a hand-written source', () => {
+      const source = '- [ ] Task 🆔 a1 ⛔ d4 ^block\r\n';
+      const written = applyTaskCommand(codec, source, {
+        type: 'set-related-to',
+        target,
+        ids: ['b2'],
+      });
+      expect(written).toEqual({
+        type: 'changed',
+        content: '- [ ] Task 🆔 a1 ⛔ d4 🧷 b2 ^block\r\n',
+      });
+      expect(
+        applyTaskCommand(codec, '- [ ] Task 🧷 b2', {
+          type: 'set-related-to',
+          target,
+          ids: ['bad.id'],
+        }),
+      ).toEqual({ type: 'invalid', issues: [{ code: 'invalid-target', field: 'related-to' }] });
+      const handWritten = '- [ ] Task 🧷b2 ,c3';
+      const removed = applyTaskCommand(codec, handWritten, {
+        type: 'set-related-to',
+        target,
+        ids: ['c3'],
+      });
+      expect(removed.type).toBe('changed');
+      if (removed.type !== 'changed') return;
+      expect(
+        applyTaskCommand(codec, removed.content, {
+          type: 'set-related-to',
+          target,
+          ids: ['b2', 'c3'],
+          restoreSource: handWritten,
+        }),
+      ).toEqual({ type: 'changed', content: handWritten });
+    });
+
     it('inserts dependency carriers in canonical order before a terminal block id', () => {
       const source = '- [ ] Task custom 🔁 every day 🏁 keep ^block\r\n';
       const withId = applyTaskCommand(codec, source, {
@@ -2697,5 +2733,33 @@ describe('related-to carrier', () => {
     const parsed = parse('- [ ] Task 🧷 bad.id');
     expect(parsed.relatedTo).toEqual([]);
     expect(spanText(parsed, 'malformed-known')).toEqual(['🧷 bad.id']);
+  });
+});
+
+describe('set-related-to', () => {
+  const edit = (line: string, values: string[]) =>
+    codec.applyLineEdit(line, { type: 'set-related-to', values });
+
+  it('inserts after ⛔ and before a block id, keeping other text byte for byte', () => {
+    expect(edit('- [ ] A  text 🆔 a1 ⛔ d4 ^blk', ['b2'])).toEqual({
+      type: 'changed',
+      content: '- [ ] A  text 🆔 a1 ⛔ d4 🧷 b2 ^blk',
+    });
+  });
+
+  it('replaces and removes an existing list', () => {
+    expect(edit('- [ ] A 🧷 b2, c3', ['c3'])).toMatchObject({ content: '- [ ] A 🧷 c3' });
+    expect(edit('- [ ] A 🧷 b2', [])).toMatchObject({ content: '- [ ] A' });
+  });
+
+  it('is unchanged for the same list and invalid for a bad id', () => {
+    expect(edit('- [ ] A 🧷 b2', ['b2']).type).toBe('unchanged');
+    expect(edit('- [ ] A', ['bad.id'])).toMatchObject({ type: 'invalid' });
+  });
+
+  it('puts a new 🆔 before an existing 🧷', () => {
+    expect(
+      codec.applyLineEdit('- [ ] A 🧷 b2', { type: 'set-dependency-id', value: 'a1' }),
+    ).toMatchObject({ content: '- [ ] A 🆔 a1 🧷 b2' });
   });
 });

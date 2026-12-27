@@ -62,6 +62,7 @@ export type LineEdit =
   | { readonly type: 'set-on-completion'; readonly value: OnCompletion | null }
   | { readonly type: 'set-dependency-id'; readonly value: string | null }
   | { readonly type: 'set-depends-on'; readonly values: readonly string[] }
+  | { readonly type: 'set-related-to'; readonly values: readonly string[] }
   | {
       readonly type: 'change-tags';
       readonly add: readonly string[];
@@ -94,7 +95,7 @@ type TitleLineEdit = Extract<
 
 type DependencyLineEdit = Extract<
   LineEdit,
-  { readonly type: 'set-dependency-id' | 'set-depends-on' }
+  { readonly type: 'set-dependency-id' | 'set-depends-on' | 'set-related-to' }
 >;
 
 type PlanningLineEdit = Extract<
@@ -537,7 +538,11 @@ function isTitleLineEdit(edit: LineEdit): edit is TitleLineEdit {
 }
 
 function isDependencyLineEdit(edit: LineEdit): edit is DependencyLineEdit {
-  return edit.type === 'set-dependency-id' || edit.type === 'set-depends-on';
+  return (
+    edit.type === 'set-dependency-id' ||
+    edit.type === 'set-depends-on' ||
+    edit.type === 'set-related-to'
+  );
 }
 
 function isPlanningLineEdit(edit: LineEdit): edit is PlanningLineEdit {
@@ -800,12 +805,20 @@ function dependencyEditValues(
   parsed: ParsedTaskLine,
   edit: DependencyLineEdit,
 ): {
-  readonly kind: 'task-id' | 'depends-on';
-  readonly field: 'dependency-id' | 'depends-on';
+  readonly kind: 'task-id' | 'depends-on' | 'related-to';
+  readonly field: 'dependency-id' | 'depends-on' | 'related-to';
   readonly marker: string;
   readonly before: readonly string[];
   readonly after: readonly string[];
 } {
+  if (edit.type === 'set-related-to')
+    return {
+      kind: 'related-to',
+      field: 'related-to',
+      marker: '🧷',
+      before: parsed.relatedTo,
+      after: edit.values,
+    };
   return edit.type === 'set-dependency-id'
     ? {
         kind: 'task-id' as const,

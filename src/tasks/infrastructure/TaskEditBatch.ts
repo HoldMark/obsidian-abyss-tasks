@@ -26,7 +26,7 @@ import {
 
 type MetadataCommand = Extract<
   TaskEditCommand,
-  { readonly type: 'set-dependency-id' | 'set-depends-on' }
+  { readonly type: 'set-dependency-id' | 'set-depends-on' | 'set-related-to' }
 >;
 
 interface BatchRoot {
@@ -61,7 +61,11 @@ interface ResolvedBatchEdit {
 }
 
 function metadataCommand(command: TaskEditCommand): command is MetadataCommand {
-  return command.type === 'set-dependency-id' || command.type === 'set-depends-on';
+  return (
+    command.type === 'set-dependency-id' ||
+    command.type === 'set-depends-on' ||
+    command.type === 'set-related-to'
+  );
 }
 
 function rootOf(target: TaskNodeRef): Extract<TaskNodeRef, { readonly type: 'task' }> {
