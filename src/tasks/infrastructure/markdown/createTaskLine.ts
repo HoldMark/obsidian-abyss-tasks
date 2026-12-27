@@ -60,6 +60,7 @@ export function stampCreatedDate(
       span.kind === 'completion' ||
       span.kind === 'task-id' ||
       span.kind === 'depends-on' ||
+      span.kind === 'related-to' ||
       span.kind === 'block-id',
   );
   if (firstLater == null) return `${parsed.original} ${token}`;
@@ -123,7 +124,7 @@ export function createLinkedTaskLines(
   current: string,
   input: LinkedTaskInput,
 ): { readonly current: string; readonly child: string } | undefined {
-  if (/[🆔⛔]/u.test(input.text)) return undefined;
+  if (/[🆔⛔🧷]/u.test(input.text)) return undefined;
   const child = createTaskLine(codec, input.text, input.createdDate, input.createdTime);
   const parsed = codec.parseLine(current, { filePath: '', line: 0 });
   if (child === undefined || parsed === null) return undefined;

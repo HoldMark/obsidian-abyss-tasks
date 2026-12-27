@@ -22,6 +22,7 @@ function snapshot(ref: TaskRef, originalBlock = '- [ ] task'): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

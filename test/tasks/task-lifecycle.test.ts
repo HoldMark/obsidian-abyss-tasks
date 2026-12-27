@@ -780,6 +780,7 @@ describe('TaskApplicationService lifecycle routing', () => {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

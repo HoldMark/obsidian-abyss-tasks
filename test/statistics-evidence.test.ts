@@ -132,6 +132,7 @@ it('renders exact matched children with disposable projections and source-only a
     onCompletionExplicit: false,
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

@@ -21,6 +21,7 @@ type TaskLineSourceSpanKind =
   | 'duration'
   | 'task-id'
   | 'depends-on'
+  | 'related-to'
   | 'block-id'
   | 'malformed-known'
   | 'separator'
@@ -50,6 +51,7 @@ export interface TaskLineSourceModel {
   readonly tags: readonly string[];
   readonly dependencyId?: string;
   readonly dependsOn: readonly string[];
+  readonly relatedTo: readonly string[];
   readonly spans: readonly TaskLineSourceSpan[];
   readonly carriers: readonly TaskLineSourceCarrier[];
   readonly occurrences: ReadonlyMap<TaskLineSourceSpanKind, readonly TaskLineSourceSpan[]>;
@@ -123,6 +125,7 @@ const TASK_ID_VALUE_RE = new RegExp(`^${TASK_ID}$`, 'u');
 const TASK_ID_SEQUENCE = `${TASK_ID}( *, *${TASK_ID} *)*`;
 const TASK_ID_RE = new RegExp(`🆔\\uFE0F? *(${TASK_ID})(?=$|\\s)`, 'uy');
 const DEPENDS_ON_RE = new RegExp(`⛔\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\s)`, 'uy');
+const RELATED_TO_RE = new RegExp(`🧷\\uFE0F? *(${TASK_ID_SEQUENCE})(?=$|\\s)`, 'uy');
 const KNOWN_CARRIERS = [
   ...DATE_PATTERNS,
   { marker: '⏰', kind: 'time', regex: TIME_RE },
@@ -130,6 +133,7 @@ const KNOWN_CARRIERS = [
   { marker: '🏁', kind: 'on-completion', regex: ON_COMPLETION_RE },
   { marker: '🆔', kind: 'task-id', regex: TASK_ID_RE },
   { marker: '⛔', kind: 'depends-on', regex: DEPENDS_ON_RE },
+  { marker: '🧷', kind: 'related-to', regex: RELATED_TO_RE },
 ] as const;
 interface CarrierMarker {
   readonly at: number;
@@ -321,7 +325,9 @@ function malformedValueEnd(
 ): number {
   let to = valueFrom;
   while (to < boundary && !/\s/u.test(body[to] ?? '')) to++;
-  return kind === 'depends-on' ? dependsOnValueEnd(body, to, boundary) : to;
+  return kind === 'depends-on' || kind === 'related-to'
+    ? dependsOnValueEnd(body, to, boundary)
+    : to;
 }
 
 function dependsOnValueEnd(body: string, initialTo: number, boundary: number): number {
@@ -424,7 +430,7 @@ function carrierMarkerEnd(
   kind: NonNullable<TaskLineSourceSpan['malformedKind']>,
 ): number {
   const end = at + marker.length;
-  const supportsVariation = kind === 'task-id' || kind === 'depends-on';
+  const supportsVariation = kind === 'task-id' || kind === 'depends-on' || kind === 'related-to';
   return supportsVariation && body[end] === '\ufe0f' ? end + 1 : end;
 }
 
@@ -821,8 +827,11 @@ function planningFor(accepted: readonly Candidate[]): TaskLineSourceModel['plann
   return planning;
 }
 
-function dependsOnFor(accepted: readonly Candidate[]): readonly string[] {
-  return (firstString(accepted, 'depends-on') ?? '')
+function idListFor(
+  accepted: readonly Candidate[],
+  kind: 'depends-on' | 'related-to',
+): readonly string[] {
+  return (firstString(accepted, kind) ?? '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
@@ -854,7 +863,8 @@ export function parseTaskLineSourceModel(original: string): TaskLineSourceModel 
       .filter((candidate) => candidate.kind === 'tag')
       .map((candidate) => original.slice(candidate.from, candidate.to)),
     ...(dependencyId !== undefined && { dependencyId }),
-    dependsOn: dependsOnFor(accepted),
+    dependsOn: idListFor(accepted, 'depends-on'),
+    relatedTo: idListFor(accepted, 'related-to'),
     spans,
     carriers: accepted,
     occurrences,

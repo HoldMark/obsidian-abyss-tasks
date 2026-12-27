@@ -57,6 +57,7 @@ function snapshot(revision: string, description = 'old description'): TaskSnapsh
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [
       {
@@ -107,6 +108,7 @@ function snapshotWithChildren(revision: string, titles: readonly string[]): Task
       planning: {},
       tags: [],
       dependsOn: [],
+      relatedTo: [],
       subtasks: [],
       comments: [],
       timeEntries: [],
@@ -139,6 +141,7 @@ function snapshotWithNestedChildren(revision: string): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

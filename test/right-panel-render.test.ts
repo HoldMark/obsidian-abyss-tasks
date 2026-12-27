@@ -2328,6 +2328,7 @@ describe('RightPanel popovers', () => {
       planning: {},
       tags: [],
       dependsOn: [],
+      relatedTo: [],
       subtasks: [],
       comments: [],
       timeEntries: [],

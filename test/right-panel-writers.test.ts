@@ -545,6 +545,7 @@ describe('RightPanel planning API delegation', () => {
       planning: {},
       tags: [],
       dependsOn: [],
+      relatedTo: [],
       subtasks: [
         {
           ref: freshChildRef,
@@ -558,6 +559,7 @@ describe('RightPanel planning API delegation', () => {
           planning: { due: '2026-07-20' as LocalDate },
           tags: [],
           dependsOn: [],
+          relatedTo: [],
           subtasks: [],
           comments: [],
           timeEntries: [],
@@ -684,6 +686,7 @@ describe('RightPanel planning API delegation', () => {
         planning: selection === 'root' ? { due: '2026-07-20' as LocalDate } : {},
         tags: [],
         dependsOn: [],
+        relatedTo: [],
         subtasks:
           selection === 'child'
             ? [
@@ -703,6 +706,7 @@ describe('RightPanel planning API delegation', () => {
                   planning: { due: '2026-07-20' as LocalDate },
                   tags: [],
                   dependsOn: [],
+                  relatedTo: [],
                   subtasks: [],
                   comments: [],
                   timeEntries: [],

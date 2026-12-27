@@ -152,6 +152,7 @@ function* detachedNodeFields(
         planning: Object.freeze({ ...child.planning }),
         tags: Object.freeze([...child.tags]),
         dependsOn: Object.freeze([...child.dependsOn]),
+        relatedTo: Object.freeze([...child.relatedTo]),
       }),
     );
   }
@@ -185,6 +186,7 @@ function* detachedRootSteps(
         planning: Object.freeze({ ...node.planning }),
         tags: Object.freeze([...node.tags]),
         dependsOn: Object.freeze([...node.dependsOn]),
+        relatedTo: Object.freeze([...node.relatedTo]),
         source: Object.freeze({ ...node.source }),
         presentation: Object.freeze({ ...node.presentation }),
       }),

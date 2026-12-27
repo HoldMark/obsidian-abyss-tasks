@@ -44,7 +44,12 @@ const TASK_PARSER_REMOVED_BEFORE_RECURRENCE = new Set<TaskSpanKind>([
   ...EXTRACTOR_REMOVED_BEFORE_RECURRENCE,
   'duration',
 ]);
-const LEGACY_VISIBLE_CARRIER_KINDS = new Set<TaskSpanKind>(['task-id', 'depends-on', 'block-id']);
+const LEGACY_VISIBLE_CARRIER_KINDS = new Set<TaskSpanKind>([
+  'task-id',
+  'depends-on',
+  'related-to',
+  'block-id',
+]);
 
 interface LegacyRecurrencePolicy {
   readonly removedBeforeRecurrence: ReadonlySet<TaskSpanKind>;

@@ -443,6 +443,7 @@ function dependencyIdentity(node: TaskSnapshot | SubtaskSnapshot): unknown {
       'source' in node ? { filePath: node.source.filePath, line: node.source.line } : undefined,
     dependencyId: undefined,
     dependsOn: undefined,
+    relatedTo: undefined,
     subtasks: node.subtasks.map(dependencyIdentity),
     comments: node.comments.map((comment) => ({
       ...comment,

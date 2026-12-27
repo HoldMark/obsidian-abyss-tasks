@@ -308,6 +308,24 @@ describe('prepareRecurrenceIteration', () => {
     },
   );
 
+  it('drops 🧷 from the next recurrence occurrence', () => {
+    const result = prepareRecurrenceIteration({
+      rootBlock: '- [/] Owner 🔁 every day 🆔 first ⛔ before 🧷 peer\n  - [ ] Child 🧷 other',
+      ownerRelativeLine: 0,
+      nextPlanning: {},
+      dayDelta: 1,
+      doneSymbol: 'x',
+      todoSymbol: ' ',
+      today: localDate('2026-08-01'),
+      addCreatedDate: false,
+      addCompletionDate: true,
+    });
+    expect(result).toMatchObject({
+      type: 'prepared',
+      cleanSubtree: '- [ ] Owner 🔁 every day\n  - [ ] Child',
+    });
+  });
+
   it('removes every task identity carrier from the clean copy', () => {
     const result = prepareRecurrenceIteration({
       rootBlock:

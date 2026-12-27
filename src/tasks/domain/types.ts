@@ -141,6 +141,7 @@ interface TaskPresentationMetadata {
 interface TaskDependencyFields {
   readonly dependencyId?: string;
   readonly dependsOn: readonly string[];
+  readonly relatedTo: readonly string[];
 }
 
 export interface TaskCommentSnapshot {

@@ -382,6 +382,7 @@ describe('task link rewrite delegation', () => {
       planning: {},
       tags: [],
       dependsOn: [],
+      relatedTo: [],
       subtasks: [],
       comments: [],
       timeEntries: [],

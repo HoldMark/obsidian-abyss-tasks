@@ -28,6 +28,7 @@ export function creationPresentation(
     statusSymbol,
     ref: { filePath, line: -1, revision: '' },
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

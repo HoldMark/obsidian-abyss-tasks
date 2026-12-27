@@ -70,6 +70,7 @@ function snapshot(revision: string, title = revision): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],
@@ -302,6 +303,7 @@ describe('revision-aware nested selection rebuild', () => {
           planning: {},
           tags: [],
           dependsOn: [],
+          relatedTo: [],
           subtasks: [],
           comments: [],
           timeEntries: [],
@@ -423,6 +425,7 @@ describe('revision-aware nested selection rebuild', () => {
       const candidate = {
         ...stale,
         dependsOn: ['new-id'],
+        relatedTo: [],
         ref: { ...stale.ref, originalBlock: '  - [ ] Child ⛔ new-id' },
         ...(change === 'title' ? { title: 'Other', markdownTitle: 'Other' } : {}),
         ...(change === 'priority' ? { priority: 'A' as const } : {}),
@@ -446,6 +449,7 @@ describe('revision-aware nested selection rebuild', () => {
     const changed = {
       ...stale,
       dependsOn: ['id'],
+      relatedTo: [],
       ref: { ...stale.ref, originalBlock: '  - [ ] Child ⛔ id' },
     };
     const root = { ...staleRoot, subtasks: [changed] };
@@ -588,6 +592,7 @@ describe('revision-aware nested selection rebuild', () => {
         planning: {},
         tags: [],
         dependsOn: [],
+        relatedTo: [],
         subtasks: [],
         comments: [],
         timeEntries: [],
@@ -630,6 +635,7 @@ describe('revision-aware nested selection rebuild', () => {
         planning: {},
         tags: [],
         dependsOn: [],
+        relatedTo: [],
         subtasks: [],
         comments: [],
         timeEntries: [],

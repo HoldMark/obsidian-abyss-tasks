@@ -42,6 +42,7 @@ type CarrierKind =
   | 'on-completion'
   | 'task-id'
   | 'depends-on'
+  | 'related-to'
   | 'block-id';
 
 interface SourceRange {
@@ -125,6 +126,7 @@ const INSERTION_RANK: Readonly<Record<CarrierKind, number>> = {
   completion: 100,
   'task-id': 110,
   'depends-on': 120,
+  'related-to': 125,
   'block-id': 130,
 };
 
@@ -289,6 +291,7 @@ const CARRIER_KINDS = new Set<string>([
   'on-completion',
   'task-id',
   'depends-on',
+  'related-to',
   'block-id',
 ]);
 
@@ -546,6 +549,7 @@ function cleanOwnerChanges(
         : `⏱️ ${formatDurationMinutes(edit.planning.duration)}`,
     'task-id': null,
     'depends-on': null,
+    'related-to': null,
   };
 }
 
@@ -569,6 +573,7 @@ function descendantChanges(
     cancelled: null,
     'task-id': null,
     'depends-on': null,
+    'related-to': null,
   };
   for (const kind of ['start', 'scheduled', 'due'] as const) {
     const carrier = parsed.carriers.find((candidate) => candidate.kind === kind);

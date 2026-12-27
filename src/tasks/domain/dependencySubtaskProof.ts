@@ -140,6 +140,6 @@ function validSubmittedLine(
     input.statusSymbol === ' ' &&
     actual.statusSymbol === ' ' &&
     !/[\r\n]/u.test(text) &&
-    (!linked || !/[🆔⛔]/u.test(text))
+    (!linked || !/[🆔⛔🧷]/u.test(text))
   );
 }

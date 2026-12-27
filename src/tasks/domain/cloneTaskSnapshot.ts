@@ -60,6 +60,7 @@ function cloneSubtask(
     planning: { ...task.planning },
     tags: [...task.tags],
     dependsOn: [...task.dependsOn],
+    relatedTo: [...task.relatedTo],
     subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol, copies)),
     comments: task.comments.map(cloneComment),
   };
@@ -83,6 +84,7 @@ export function taskSnapshotWithStatuses(
     planning: { ...task.planning },
     tags: [...task.tags],
     dependsOn: [...task.dependsOn],
+    relatedTo: [...task.relatedTo],
     subtasks: task.subtasks.map((child) => cloneSubtask(child, statusForSymbol, copies)),
     comments: task.comments.map(cloneComment),
     source: { ...task.source },

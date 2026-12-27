@@ -3840,6 +3840,7 @@ describe('CenterPanel calendar mode — Today/Week/Month switcher', () => {
       planning: { due: '2026-08-09' as LocalDate, time: localTime('09:00') },
       tags: [],
       dependsOn: [],
+      relatedTo: [],
       recurrence: 'every day',
       onCompletion: 'keep' as const,
       onCompletionExplicit: false,

@@ -2673,3 +2673,29 @@ describe('untimed within-day duration writes', () => {
     },
   );
 });
+
+describe('related-to carrier', () => {
+  it('parses 🧷 lists like ⛔, with optional variation selector and spacing', () => {
+    const parsed = parse('- [ ] Task 🆔 a1 🧷 b2, c3 ⛔ d4');
+    expect(parsed.relatedTo).toEqual(['b2', 'c3']);
+    expect(parsed.dependsOn).toEqual(['d4']);
+    expect(parsed.title).toBe('Task');
+    expectLosslessPartition(parsed);
+    expect(parse('- [ ] Task 🧷️ b2').relatedTo).toEqual(['b2']);
+  });
+
+  it('defaults to an empty list for lines without 🧷', () => {
+    expect(parse('- [ ] Task 🆔 a1 ⛔ d4').relatedTo).toEqual([]);
+  });
+
+  it('parses 🧷 the same way as ⛔ when it appears mid-title', () => {
+    expect(parse('- [ ] Pack 🧷 pins for trip').relatedTo).toEqual(['pins']);
+    expect(parse('- [ ] Pack ⛔ pins for trip').dependsOn).toEqual(['pins']);
+  });
+
+  it('marks a 🧷 without a valid ID as malformed instead of a related list', () => {
+    const parsed = parse('- [ ] Task 🧷 bad.id');
+    expect(parsed.relatedTo).toEqual([]);
+    expect(spanText(parsed, 'malformed-known')).toEqual(['🧷 bad.id']);
+  });
+});

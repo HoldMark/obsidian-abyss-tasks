@@ -27,6 +27,7 @@ function task(status: TaskSnapshot['status']): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

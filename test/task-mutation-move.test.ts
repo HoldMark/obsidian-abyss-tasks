@@ -28,6 +28,7 @@ function snapshot(filePath: string): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],

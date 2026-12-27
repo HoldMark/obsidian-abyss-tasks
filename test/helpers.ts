@@ -419,6 +419,7 @@ export function task(overrides: TaskFixtureInput = {}): TaskSnapshot {
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     subtasks: [],
     comments: [],
     timeEntries: [],
@@ -536,10 +537,11 @@ function normalizedSubtaskFields(overrides: SubtaskFixtureInput): {
 
 function subtaskDependencyFields(
   overrides: SubtaskFixtureInput,
-): Pick<SubtaskSnapshot, 'dependencyId' | 'dependsOn'> {
+): Pick<SubtaskSnapshot, 'dependencyId' | 'dependsOn' | 'relatedTo'> {
   return {
     ...(overrides.dependencyId === undefined ? {} : { dependencyId: overrides.dependencyId }),
     dependsOn: [...(overrides.dependsOn ?? [])],
+    relatedTo: [...(overrides.relatedTo ?? [])],
   };
 }
 

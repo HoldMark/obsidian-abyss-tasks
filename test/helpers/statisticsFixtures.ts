@@ -18,6 +18,7 @@ export function task(title: string, options: Partial<TaskSnapshot> = {}): TaskSn
     planning: {},
     tags: [],
     dependsOn: [],
+    relatedTo: [],
     onCompletion: 'keep',
     onCompletionExplicit: false,
     subtasks: [],

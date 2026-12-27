@@ -13,6 +13,7 @@ export function taskSearchMetadata(
     ['recurrence', node.recurrence],
     ['dependencyId', node.dependencyId],
     ...node.dependsOn.map((value) => ['dependsOn', value] as const),
+    ...node.relatedTo.map((value) => ['relatedTo', value] as const),
   ];
   if ('source' in node && node.planning.duration !== undefined) {
     values.push(

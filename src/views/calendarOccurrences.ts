@@ -484,6 +484,7 @@ export function taskSnapshotForCalendarOccurrence(occurrence: CalendarOccurrence
     ...(occurrence.kind === 'materialized' &&
       node.dependencyId !== undefined && { dependencyId: node.dependencyId }),
     dependsOn: occurrence.kind === 'materialized' ? [...node.dependsOn] : [],
+    relatedTo: occurrence.kind === 'materialized' ? [...node.relatedTo] : [],
     ...(node.recurrence !== undefined && { recurrence: node.recurrence }),
     onCompletion: node.onCompletion,
     onCompletionExplicit: node.onCompletionExplicit,

@@ -142,6 +142,7 @@ export type TaskSpanKind =
   | 'duration'
   | 'task-id'
   | 'depends-on'
+  | 'related-to'
   | 'block-id'
   | 'malformed-known'
   | 'separator'
@@ -166,6 +167,7 @@ export interface ParsedTaskLine {
   readonly tags: readonly string[];
   readonly dependencyId?: string;
   readonly dependsOn: readonly string[];
+  readonly relatedTo: readonly string[];
   readonly spans: readonly SourceSpan[];
   readonly occurrences: ReadonlyMap<TaskSpanKind, readonly SourceSpan[]>;
   readonly planning: {
@@ -257,6 +259,7 @@ const METADATA_KINDS = new Set<TaskSpanKind>([
   'duration',
   'task-id',
   'depends-on',
+  'related-to',
   'block-id',
   'malformed-known',
 ]);
@@ -364,6 +367,7 @@ function relationCarrierInsertionPoint(parsed: ParsedTaskLine, kind: TaskSpanKin
   return Math.min(
     firstOccurrenceFrom(parsed, 'task-id'),
     firstOccurrenceFrom(parsed, 'depends-on'),
+    firstOccurrenceFrom(parsed, 'related-to'),
     firstOccurrenceFrom(parsed, 'block-id'),
   );
 }
@@ -377,16 +381,21 @@ function fallbackInsertionPoint(parsed: ParsedTaskLine): number {
 
 function dependencyCarrierInsertionPoint(
   parsed: ParsedTaskLine,
-  kind: 'task-id' | 'depends-on',
+  kind: 'task-id' | 'depends-on' | 'related-to',
 ): number {
   const blockId = firstOccurrenceFrom(parsed, 'block-id');
-  const carrier =
-    kind === 'task-id' ? Math.min(firstOccurrenceFrom(parsed, 'depends-on'), blockId) : blockId;
+  const related = Math.min(firstOccurrenceFrom(parsed, 'related-to'), blockId);
+  const laterCarrier: Record<typeof kind, number> = {
+    'task-id': Math.min(firstOccurrenceFrom(parsed, 'depends-on'), related),
+    'depends-on': related,
+    'related-to': blockId,
+  };
+  const carrier = laterCarrier[kind];
   return carrier === Infinity ? parsed.original.length - parsed.lineEnding.length : carrier;
 }
 
 function insertionPoint(parsed: ParsedTaskLine, kind: TaskSpanKind): number {
-  if (kind === 'task-id' || kind === 'depends-on') {
+  if (kind === 'task-id' || kind === 'depends-on' || kind === 'related-to') {
     return dependencyCarrierInsertionPoint(parsed, kind);
   }
   const rank = TOKEN_RANK[kind];

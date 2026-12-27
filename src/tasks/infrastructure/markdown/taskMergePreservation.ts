@@ -276,8 +276,9 @@ function sourceIdentityEntries(source: TaskSnapshot): TaskMergePreservationEntry
         : (node.ref.originalBlock.split('\n')[0] ?? '');
     const model = parseTaskLineSourceModel(line);
     if (
-      model?.spans.some((span) => ['task-id', 'depends-on', 'block-id'].includes(span.kind)) ===
-      true
+      model?.spans.some((span) =>
+        ['task-id', 'depends-on', 'related-to', 'block-id'].includes(span.kind),
+      ) === true
     )
       return [
         entry(
